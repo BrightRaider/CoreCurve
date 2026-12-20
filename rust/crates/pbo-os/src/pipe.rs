@@ -8,6 +8,7 @@
 use std::ffi::OsStr;
 use std::io::{Read, Write};
 use std::os::windows::ffi::OsStrExt;
+use std::os::windows::fs::OpenOptionsExt;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
@@ -21,7 +22,8 @@ use windows_sys::Win32::Security::{
     GetTokenInformation, TokenUser, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    ReadFile, WriteFile, FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX,
+    FlushFileBuffers, ReadFile, WriteFile, FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX,
+    SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT,
 };
 use windows_sys::Win32::System::Pipes::{
     ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_READMODE_MESSAGE,
@@ -182,6 +184,7 @@ pub fn serve(name: &str, handler: Arc<std::sync::Mutex<dyn Handler>>) -> Result<
                     &mut written,
                     std::ptr::null_mut(),
                 );
+                FlushFileBuffers(pipe);
                 DisconnectNamedPipe(pipe);
                 CloseHandle(pipe);
             }
@@ -249,6 +252,7 @@ pub fn serve(name: &str, handler: Arc<std::sync::Mutex<dyn Handler>>) -> Result<
                 }
             }
             unsafe {
+                FlushFileBuffers(pipe);
                 DisconnectNamedPipe(pipe);
                 CloseHandle(pipe);
             }
@@ -261,6 +265,7 @@ pub fn call(name: &str, message: &str) -> Result<String, String> {
     let mut pipe = std::fs::OpenOptions::new()
         .read(true)
         .write(true)
+        .security_qos_flags(SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION)
         .open(pipe_path(name))
         .map_err(|e| format!("no helper answers on '{name}': {e}"))?;
     pipe.write_all(message.as_bytes())
@@ -326,5 +331,36 @@ mod tests {
     #[test]
     fn nobody_answers_on_a_name_nobody_serves() {
         assert!(call("nobody-serves-this", "{}").is_err());
+    }
+
+    struct LargeReply;
+    impl Handler for LargeReply {
+        fn handle(&mut self, _: &str) -> String {
+            let body = "x".repeat(32 * 1024);
+            format!("{{\"ok\":true,\"data\":\"{body}\"}}")
+        }
+    }
+
+    #[test]
+    fn flush_delivers_large_reply_intact_across_repeated_calls() {
+        std::thread::spawn(|| {
+            let _ = serve(
+                "unit-test-large",
+                Arc::new(std::sync::Mutex::new(LargeReply)),
+            );
+        });
+        let mut ready = false;
+        for _ in 0..100 {
+            if call("unit-test-large", "{}").is_ok() {
+                ready = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(ready, "the pipe never came up");
+        for _ in 0..10 {
+            let a = call("unit-test-large", "{}").unwrap();
+            assert_eq!(a.len(), 32 * 1024 + 21);
+        }
     }
 }

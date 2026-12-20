@@ -2,6 +2,22 @@
 
 Kept apart from the root `CHANGELOG.md` (legacy C# `1.1.3` release notes).
 
+## 1.0.1 — 2026-12-20
+
+Reliability and security patch for the local named-pipe helper.
+
+- **No lost helper replies:** the helper now flushes buffered replies before disconnecting the pipe, preventing dropped answers under fast reconnects.
+- **Safer pipe client:** CoreCurve now connects to the helper pipe with `SECURITY_IDENTIFICATION`, so a rogue process squatting on the pipe name cannot impersonate the caller's privileges.
+- **Multi-reader event cursor:** `events` now accepts an optional `since` sequence number and returns `next` without draining the buffer, so multiple frontends can read the same run simultaneously (omitting `since` preserves the previous draining behavior).
+
+<details>
+<summary><b>Technical details for 1.0.1</b></summary>
+
+- `pbo-os::pipe`: call `FlushFileBuffers` before `DisconnectNamedPipe` on both busy and normal handler paths; open client handles with `SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION`. Added a repeated 32 KiB reply integration test.
+- `pbo::helper` & `pbo::helperlink`: added `first_seq` tracking, `slice_events` with a 48 KiB response budget to stay under the 64 KiB pipe limit, optional `"since"` cursor in `events` (always returning `"next"`), and bounded multi-batch final drain in `Link::bridge`. Added unit tests for cursor reads, ring eviction, and byte budgeting.
+
+</details>
+
 ## 1.0.0 — 2026-12-20 (fresh cut as CoreCurve)
 
 Renamed from **PboStudio** to **CoreCurve** (`corecurve.exe`, release tags `corecurve-v*`), starting cleanly at `1.0.0`. Legacy `PboStudio` runs/settings can still be imported with `corecurve import`.

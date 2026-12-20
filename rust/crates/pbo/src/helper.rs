@@ -19,6 +19,7 @@ use crate::session::Event;
 use pbo_os::pipe::{self, Handler};
 
 const MAX_BUFFERED_LINES: usize = 5000;
+const MAX_EVENTS_BATCH_BYTES: usize = 48 * 1024;
 
 enum AuthMode {
     ReadOnly,
@@ -35,13 +36,38 @@ fn ct_eq(a: &[u8], b: &[u8]) -> bool {
 
 struct Run {
     rx: Receiver<Event>,
-    /// Lines the run has produced and nobody has fetched yet (bounded).
+    /// Sequence number of `lines[0]` so cursor-based readers never drop lines for other fronts.
+    first_seq: u64,
+    /// Lines the run has produced (bounded).
     lines: std::collections::VecDeque<String>,
     finished: Option<i32>,
     /// The core under test now, from the run's own progress.
     core: Option<u32>,
     margin: Option<i32>,
     seconds: Option<u64>,
+}
+
+fn slice_events(
+    lines: &std::collections::VecDeque<String>,
+    first_seq: u64,
+    since: u64,
+    max_bytes: usize,
+) -> (Vec<String>, u64) {
+    let skip = since.saturating_sub(first_seq) as usize;
+    let base_seq = first_seq.max(since);
+    let mut out = Vec::new();
+    let mut used = 0usize;
+    for raw in lines.iter().skip(skip) {
+        let escaped = escape(raw);
+        let cost = escaped.len() + 3; // quotes + comma
+        if !out.is_empty() && used + cost > max_bytes {
+            break;
+        }
+        used += cost;
+        out.push(escaped);
+    }
+    let next = base_seq + out.len() as u64;
+    (out, next)
 }
 
 struct Helper {
@@ -68,6 +94,7 @@ impl Helper {
                     Event::Line(l) => {
                         if run.lines.len() >= MAX_BUFFERED_LINES {
                             run.lines.pop_front();
+                            run.first_seq += 1;
                         }
                         run.lines.push_back(l);
                     }
@@ -255,6 +282,7 @@ impl Handler for Helper {
                 let (tx, rx) = mpsc::channel();
                 self.run = Some(Run {
                     rx,
+                    first_seq: 0,
                     lines: std::collections::VecDeque::new(),
                     finished: None,
                     core: None,
@@ -275,16 +303,30 @@ impl Handler for Helper {
             Some("events") => {
                 self.pump();
                 let Some(run) = &mut self.run else {
-                    return "{\"ok\":true,\"lines\":[],\"finished\":null}".to_string();
+                    return "{\"ok\":true,\"lines\":[],\"next\":0,\"finished\":null}".to_string();
                 };
-                let lines: Vec<String> = run
-                    .lines
-                    .drain(..)
-                    .map(|l| format!("\"{}\"", escape(&l)))
-                    .collect();
+                // Passing `since` reads non-destructively so multiple fronts can follow the same run.
+                let (escaped, next) = match get("since").and_then(|s| s.parse::<u64>().ok()) {
+                    Some(since) => {
+                        slice_events(&run.lines, run.first_seq, since, MAX_EVENTS_BATCH_BYTES)
+                    }
+                    None => {
+                        let (batch, next) = slice_events(
+                            &run.lines,
+                            run.first_seq,
+                            run.first_seq,
+                            MAX_EVENTS_BATCH_BYTES,
+                        );
+                        let drained = batch.len();
+                        run.lines.drain(..drained);
+                        run.first_seq += drained as u64;
+                        (batch, next)
+                    }
+                };
+                let lines: Vec<String> = escaped.into_iter().map(|l| format!("\"{l}\"")).collect();
                 let finished = run.finished.map_or("null".to_string(), |c| c.to_string());
                 format!(
-                    "{{\"ok\":true,\"lines\":[{}],\"finished\":{finished}}}",
+                    "{{\"ok\":true,\"lines\":[{}],\"next\":{next},\"finished\":{finished}}}",
                     lines.join(",")
                 )
             }
@@ -446,4 +488,35 @@ pub fn watch(args: &[String]) -> i32 {
     }
     let _ = handle.join();
     code
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn events_cursor_reads_without_draining_and_respects_byte_budget() {
+        let lines: std::collections::VecDeque<String> = ["a", "b", "c", "d"]
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+        let (first, next) = slice_events(&lines, 10, 10, 1024);
+        assert_eq!(first, vec!["a", "b", "c", "d"]);
+        assert_eq!(next, 14);
+        // Second independent reader from the same cursor sees identical lines.
+        let (second, next2) = slice_events(&lines, 10, 11, 1024);
+        assert_eq!(second, vec!["b", "c", "d"]);
+        assert_eq!(next2, 14);
+        // Older cursor behind evicted front jumps cleanly to `first_seq`.
+        let (evicted, next3) = slice_events(&lines, 10, 3, 1024);
+        assert_eq!(evicted, vec!["a", "b", "c", "d"]);
+        assert_eq!(next3, 14);
+        // Tight byte budget returns partial batch and advances cursor accurately.
+        let (part1, n1) = slice_events(&lines, 0, 0, 6);
+        assert_eq!(part1, vec!["a"]);
+        assert_eq!(n1, 1);
+        let (part2, n2) = slice_events(&lines, 0, n1, 6);
+        assert_eq!(part2, vec!["b"]);
+        assert_eq!(n2, 2);
+    }
 }

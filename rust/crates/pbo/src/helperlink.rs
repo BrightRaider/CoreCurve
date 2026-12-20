@@ -175,12 +175,13 @@ impl Link {
         let _ = self.call(&format!("{{\"type\":\"shutdown\"{}}}", self.token_field()));
     }
 
-    fn events(&self) -> (Vec<String>, Option<i32>) {
-        let Ok(answer) = self.call("{\"type\":\"events\"}") else {
-            return (Vec::new(), None);
+    fn events_since(&self, since: u64) -> (Vec<String>, Option<i32>, u64) {
+        let Ok(answer) = self.call(&format!("{{\"type\":\"events\",\"since\":\"{since}\"}}"))
+        else {
+            return (Vec::new(), None, since);
         };
         if let Ok(doc) = serde_json::from_str::<serde_json::Value>(&answer) {
-            let lines = doc["lines"]
+            let lines: Vec<String> = doc["lines"]
                 .as_array()
                 .map(|arr| {
                     arr.iter()
@@ -189,9 +190,12 @@ impl Link {
                 })
                 .unwrap_or_default();
             let finished = doc["finished"].as_i64().map(|v| v as i32);
-            return (lines, finished);
+            let next = doc["next"].as_u64().unwrap_or(since + lines.len() as u64);
+            return (lines, finished, next);
         }
-        (parse_string_array(&answer, "lines"), None)
+        let lines = parse_string_array(&answer, "lines");
+        let next = since + lines.len() as u64;
+        (lines, None, next)
     }
 
     /// Watches the helper's run and sends what it sees as events, until the run is over. Does not stop the run when it
@@ -206,12 +210,14 @@ impl Link {
             let mut last: Option<(u32, i32)> = None;
             let mut next_sample = Instant::now();
             let mut status_errors = 0u32;
+            let mut cursor = 0u64;
             loop {
                 if quit.load(std::sync::atomic::Ordering::SeqCst) {
                     return;
                 }
                 std::thread::sleep(Duration::from_millis(400));
-                let (lines, _) = link.events();
+                let (lines, _, next) = link.events_since(cursor);
+                cursor = next;
                 for l in lines {
                     let _ = tx.send(Event::Line(l));
                 }
@@ -246,10 +252,17 @@ impl Link {
                     }
                 }
                 if !status.running {
-                    // One last drain: lines written in the final moments still count.
-                    let (lines, _) = link.events();
-                    for l in lines {
-                        let _ = tx.send(Event::Line(l));
+                    // Drain remaining lines written in the final moments (bounded in case of large backlog).
+                    for _ in 0..8 {
+                        let prev = cursor;
+                        let (lines, _, next) = link.events_since(cursor);
+                        cursor = next;
+                        for l in lines {
+                            let _ = tx.send(Event::Line(l));
+                        }
+                        if next == prev {
+                            break;
+                        }
                     }
                     let _ = tx.send(Event::Finished(status.finished.unwrap_or(0)));
                     return;

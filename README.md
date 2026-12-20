@@ -9,7 +9,7 @@
 CoreCurve finds the best Curve Optimizer value for every core of your AMD Ryzen CPU, checks that it stays fast and stable, and hands you a clean list to enter in your BIOS.
 
 <p>
-  <img src="https://img.shields.io/badge/CoreCurve-1.0.0-F5A623?style=for-the-badge&labelColor=1A1D24" alt="CoreCurve 1.0.0" />
+  <img src="https://img.shields.io/badge/CoreCurve-1.0.1-F5A623?style=for-the-badge&labelColor=1A1D24" alt="CoreCurve 1.0.1" />
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-F5A623?style=for-the-badge&labelColor=1A1D24" alt="Windows 10 or 11 64-bit" />
   <img src="https://img.shields.io/badge/AMD%20Ryzen-Zen%203%20%7C%204%20%7C%205-F5A623?style=for-the-badge&labelColor=1A1D24" alt="AMD Ryzen Zen 3, 4, 5" />
   <img src="https://img.shields.io/badge/EN%20%7C%20DE-6%20MB%20Portable-2F855A?style=for-the-badge&labelColor=1A1D24" alt="English and German, ~6 MB portable" />

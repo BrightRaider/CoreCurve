@@ -1,40 +1,26 @@
-# CoreCurve 1.0.0
+# CoreCurve 1.0.1
 
-**A simpler, safer fresh start — formerly known as PboStudio.**
+**Small reliability & security update for the background helper.**
 
 ## What's new (the short version)
 
-- **New name: CoreCurve (`corecurve.exe`).** Same idea, cleaner start. Coming from PboStudio? Run `corecurve import` to bring over your saved history and values.
-- **Catches hidden slowdowns.** Some Zen 4/5 undervolts look stable even while the CPU silently slows down (*clock stretching*). CoreCurve now checks real speed before and after tuning and shows the result right on the finish screen and in the saved report.
-- **Checks idle & wake-up stability.** Crashes often happen when a core wakes up from rest, not just at full load. CoreCurve now includes a dedicated idle/wake-up check before locking values and during proof runs.
-- **New *Express* quick check.** Want a fast first pass without committing to several hours? Pick **Express** right next to *Fast*, *Balanced*, and *Thorough* (marked clearly as a screening pass — confirm afterwards with *Fast* or *Balanced*).
-- **Easier to read & use.** Straight 16-core layout, equal-scale bars, combined status pills, clearer recovery prompt after a crash, proper singular/plural wording in German & English, and a **Save as a page** button in the BIOS list.
-- **Safer out of the box.** Updated dependencies, stricter read-only defaults for the background helper, and clearer first-start guidance.
+- **No more dropped helper replies.** The background helper now finishes sending every reply cleanly before closing the connection.
+- **Stronger protection against fake helpers.** CoreCurve limits what the other side of the local helper pipe is allowed to do with your Windows identity, even when run as administrator.
+- **Multiple windows can follow one run.** External companion modules can now read log lines without stealing them from the CoreCurve window.
 
-## How to start
+## How to update
 
-1. Download **`corecurve.exe`** from the assets below and place it in its own folder.
-2. Open it and accept the Windows administrator prompt.
-3. Click **Set everything up**, then **Start**.
+Download **`corecurve.exe`** from the assets below and replace your previous copy in its folder. Your saved values and settings stay intact.
 
-> **Good to know:** Finding a core's limit can cause a crash or reboot — save open work first. Nothing is written to your BIOS automatically. `corecurve.exe` is not code-signed yet, so SmartScreen may warn; compare its SHA-256 against `SHA256SUMS.txt`. Zen 4 / Zen 5 families run a mandatory self-test before writing any value.
+> **Good to know:** `corecurve.exe` is not code-signed yet, so SmartScreen may warn; verify its SHA-256 against `SHA256SUMS.txt`. All earlier releases (including `corecurve-v1.0.0`) remain untouched.
 
 ---
 
 <details>
-<summary><b>Technical details &amp; full change summary</b></summary>
+<summary><b>Technical details &amp; bundled files</b></summary>
 
-### Highlights in 1.0.0
-- **Fresh cut & rebrand:** `version = "1.0.0"`, binary `corecurve.exe`, tag prefix `corecurve-v*`, data folder `%ProgramData%\CoreCurve`, logon task `CoreCurveResume`, mutexes `CoreCurve_Run` / `CoreCurve_Agent`, updater URL pointed at the `CoreCurve` releases API, CI release workflow (`corecurve-v*`, co-located docs, never `--clobber`).
-- **Throughput clock-stretching detection (`pbo-core::stretch`, `pbo-os::bench`):** pinned deterministic micro-benchmark (median of 3 runs) before vs. after tuning; flags ≥ 5 % drops in logs, GUI results, and `result.html`.
-- **Explicit idle/wake-up integrity check (`pbo_os::bench::idle_wake_check`):** 12 pause/wake checksum cycles during `tune` lock and proof `run` passes.
-- **`Express` intensity (`Intensity::Express`):** 1 min/test screening mode in the 2×2 intensity selector (`express` / `fast` / `normal` / `thorough`).
-- **Includes prior unreleased `1.4.0` hardening & refactor:**
-  - Per-CCD preferred-core headroom on dual-CCD CPUs, AVX-512F 6th proof leg, custom `yc_tests` / `yc_memory_mb` persisted across Auto resume, enforced self-test inside `Machine::set_margin`.
-  - Split monolithic `commands.rs` into `crates/pbo/src/commands/{mod,options,run,tune,ops,plan_cmd}.rs`.
-  - GUI layout overhaul (fixed depth-bar scale, 16-core alignment, unified crash-recovery card, BIOS export actions, `text.rs` DE/EN singular/plural fixes).
-  - Security fixes: `pbo helper` read-only by default (`--token` CSPRNG or `--allow-control`), atomic crash markers, pipe hardening (`FILE_FLAG_FIRST_PIPE_INSTANCE`, client cap, 64 KiB rejection, `TOKEN_USER` alignment), report redaction, download redirect allowlist + private temp dir, webhook stdin + private-IP blocking.
-  - Resolved all 5 RustSec vulnerabilities + 1 unsound warning in `Cargo.lock` (`cargo audit` exits `0`; only transitive `egui` `ttf-parser` / `owned_ttf_parser` notices remain).
+- **`pbo-os::pipe`:** calls `FlushFileBuffers` before `DisconnectNamedPipe` (both busy and normal reply paths) and opens client pipe handles with `SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION`. Added a repeated 32 KiB reply test.
+- **`pbo::helper` &amp; `pbo::helperlink`:** added sequence-number tracking (`first_seq`), `slice_events` capped at 48 KiB per reply (well within the 64 KiB pipe limit), optional `"since"` parameter on `events` (non-destructive read, always returning `"next"`; omitting `"since"` retains draining compatibility), and bounded multi-batch final drain in `Link::bridge`.
 
 ### Bundled files
 - `corecurve.exe` — Windows x64 single binary (GUI + CLI)
