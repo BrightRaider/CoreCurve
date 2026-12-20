@@ -11,6 +11,7 @@ Baseline captured on **2026-12-20** alongside **CoreCurve 1.0.0**. Purpose: trac
 | **CoTuner** | `lahudra/CoTuner` | Rust CO tuner for Zen 4 (MIT) | PawnIO, Prime95/y-cruncher, idle/wake-up stability, crash resume | Zen 4/5 mailbox findings, idle-stability methods, PawnIO handling |
 | **RCOAT** | Overclock.net community | Zen 5 / X3D auto-tuner & frequency aligner | y-cruncher + `ryzen-smu-cli`, per-core clock alignment | Zen 5 frequency alignment ideas, SMU register insights |
 | **CurveSmith** | GitHub (verify slug on next check) | Ryzen CO utility | Newly spotted in 2026-12 search | Scope, license, unique UX or safety features |
+| **Project Hydra (HYDRA 2.0)** | Closed source / Patreon (1usmus) | Enthusiast suite (CO, Hybrid OC, eCLK, GPU/RAM diag, SQ AGENT) | Paid Patreon roadmap, broad & complex UI | Market positioning (CoreCurve stays free, open source, single-purpose, no tinker bloat) and Curve Shaper trends |
 | **ZenStates-Core** | `irusanov/ZenStates-Core` | Upstream SMU / PM table reference (GPL-3.0) | Reference for Vermeer, Raphael, Granite Ridge | New PM table versions, Zen 5 X3D / Zen 6 / APU mailbox IDs, Curve Shaper |
 | **PawnIO / Modules** | `namazso/PawnIO.Modules` (`pawnio.eu`) | Signed kernel driver (LGPL-2.1) | Current installer pinned by SHA-256 | New releases, SHA-256 updates, Defender/HVCI/anti-cheat notes |
 
