@@ -60,8 +60,8 @@ jobs:
       - name: Checksum of the program
         shell: pwsh
         run: |
-          ./target/release/pbo.exe version
-          Get-FileHash ./target/release/pbo.exe -Algorithm SHA256 | Format-List
+          ./target/release/corecurve.exe version
+          Get-FileHash ./target/release/corecurve.exe -Algorithm SHA256 | Format-List
 
       # Live vendor download check moved to a manual/scheduled job below so PRs do not flake on upstream URL churn.
   live-setup-check:
@@ -82,8 +82,8 @@ jobs:
         shell: pwsh
         run: |
           $fresh = New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP "fresh")
-          Copy-Item ./target/release/pbo.exe $fresh
-          & (Join-Path $fresh "pbo.exe") setup all
+          Copy-Item ./target/release/corecurve.exe $fresh
+          & (Join-Path $fresh "corecurve.exe") setup all
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
   vectors-csharp:

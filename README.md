@@ -62,8 +62,8 @@ On a family that is not checked the program first writes each core's own value b
 ## Building it
 
 ```bash
-git clone https://github.com/BrightRaider/PboStudio
-cd PboStudio/rust
+git clone https://github.com/BrightRaider/CoreCurve
+cd CoreCurve/rust
 cargo build --release
 ```
 

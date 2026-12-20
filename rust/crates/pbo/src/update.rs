@@ -8,7 +8,7 @@ use pbo_core::download;
 use pbo_core::version::{self, Channel, Release};
 use serde_json::Value;
 
-const RELEASES_URL: &str = "https://api.github.com/repos/BrightRaider/PboStudio/releases";
+const RELEASES_URL: &str = "https://api.github.com/repos/BrightRaider/CoreCurve/releases";
 
 /// The tag prefix of this program's releases (`corecurve-v1.0.0`, etc.).
 /// Legacy PboStudio C# (`v1.1.3`) and Rust (`rust-v1.2.2`) releases are ignored on the new CoreCurve cut.
