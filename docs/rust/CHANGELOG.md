@@ -6,13 +6,22 @@ Kept apart from the root `CHANGELOG.md` (legacy C# `1.1.3` release notes).
 
 Renamed from **PboStudio** to **CoreCurve** (`corecurve.exe`, release tags `corecurve-v*`), starting cleanly at `1.0.0`. Legacy `PboStudio` runs/settings can still be imported with `corecurve import`.
 
-### Added in 1.0.0
+- **Catches hidden slowdowns:** measures real core speed before and after tuning and highlights results directly on the finish screen, in logs, and in `result.html`.
+- **Checks idle & wake-up stability:** tests repeated sleep-to-burst wake-ups before locking values and during proof runs.
+- **New *Express* quick check:** 1-minute-per-test screening mode next to *Fast*, *Balanced*, and *Thorough*.
+- **Easier window & safer defaults:** straight 16-core layout, clearer German/English wording, BIOS export button, read-only helper by default, and updated dependencies.
+
+<details>
+<summary><b>Technical details for 1.0.0</b></summary>
 
 - **Deterministic throughput clock-stretching detection (`pbo-core::stretch`, `pbo-os::bench`):** measures median ops/s on the target core with a pinned deterministic micro-benchmark at the starting value and again after tuning. Drops of ≥ 5 % flag likely clock stretching even when reported clocks stay high (Zen 4 / Zen 5 focus).
 - **Before/after throughput summary:** shown on the Auto result page, in logs, and in `result.html` (*Throughput vs. start: +X.X % avg across N cores*).
 - **Explicit idle/wake-up integrity check:** pauses cores to allow C-state entry and wakes them with repeated deterministic compute bursts (12 cycles) when locking a core in `tune` and during proof runs (`run` with full proof legs).
 - **`Express` intensity (`--intensity express`):** adds a 1-minute-per-test quick-screening mode in a sleek 2×2 intensity grid so beginners are not deterred by multi-hour worst-case estimates, with a clear notice to verify stable results afterwards with *Fast* or *Balanced*.
-- **Clean rebrand (`CoreCurve` / `corecurve.exe`):** window title, header (`CORE CURVE`), CLI `version`, `CoreCurveResume` logon task, `%ProgramData%\CoreCurve`, `CoreCurve_Run` / `CoreCurve_Agent` mutexes, HTML export, report header, MCP server title (`corecurve`), and release workflow (`corecurve-v*`).
+- **Clean rebrand (`CoreCurve` / `corecurve.exe`):** window title, header (`CORE CURVE`), CLI `version`, `CoreCurveResume` logon task, `%ProgramData%\CoreCurve`, `CoreCurve_Run` / `CoreCurve_Agent` mutexes, HTML export, report header, MCP server title (`corecurve`), repository URLs updated to `CoreCurve`, and release workflow (`corecurve-v*`).
+- **German/English singular/plural polish (`pbo-app::text`):** `plan_sentence` and `throughput_summary` now output `Kern`/`Kerne`/`Kernen` and `core`/`cores`.
+
+</details>
 
 *(Below: prior unreleased `1.4.0` hardening, refactoring, GUI overhaul, and `1.3.0` / `1.2.x` history under the former name PboStudio.)*
 

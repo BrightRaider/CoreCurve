@@ -2,64 +2,70 @@
 
 *(formerly PboStudio)*
 
-**Finds the best Curve Optimizer value for every core of your AMD Ryzen processor, and proves that it holds.**
+**Tune your AMD Ryzen CPU for lower temperatures, quieter fans, and better boost — without guessing or rebooting after every try.**
 
-Press Start. CoreCurve loads one core after the other with Prime95 and y-cruncher, lowers its voltage curve step by step until it
-gives, checks idle/wake-up stability and real throughput (to catch Zen 4/5 clock stretching), settles on what held, and tests the result under five kinds of load (six on AVX-512F CPUs). No restart for every attempt, no list of numbers on paper.
+CoreCurve finds the best Curve Optimizer value for each core, checks that it stays fast and stable, and hands you a clean list to type into your BIOS.
 
-One file, `corecurve.exe`, about 6 MB. Nothing to install except the driver it talks to the processor with.
+One portable file (`corecurve.exe`, ~6 MB). No complex setup, no config files, no spreadsheets.
 
-## Download
+## Start in 3 easy steps
 
-Get `corecurve.exe` from the [latest release](../../releases/latest), put it into a folder of its own and open it. It asks for administrator
-rights, because the processor can only be reached with them. What is missing (the PawnIO driver, Prime95, y-cruncher) it fetches from
-the vendors at the press of a button and checks it against a checksum.
+1. Download **`corecurve.exe`** from the **[latest release](../../releases/latest)** and put it in its own folder.
+2. Open it and accept the Windows administrator prompt *(needed to talk to your CPU)*.
+3. Click **Set everything up**, then click **Start**.
 
-Then: **[Guide](docs/rust/guide.md)** · [Anleitung auf Deutsch](docs/rust/anleitung.md) · [What changed](docs/rust/CHANGELOG.md)
+**[English Guide](docs/rust/guide.md)** · **[Deutsche Anleitung](docs/rust/anleitung.md)** · **[Release Notes](docs/rust/RELEASE_NOTES.md)**
 
-> **This can crash your computer.** Finding a limit means going past it once. Save your work first. Values are gone after a restart
-> until you enter them in the BIOS or have them set at every logon. An unstable system can damage data: do not tune a machine that
-> is doing work you care about.
+> **Heads up before you start:** Tuning finds a core's limit by going slightly past it, so a freeze or restart can happen — save open work first. Nothing is written to your BIOS automatically; values reset after a reboot until you enter them in your BIOS or turn on *Apply at logon*.
 
-## What it does
+## Why CoreCurve?
 
-- **One button sets it up,** one button starts it.
-- **Auto:** checks what your values hold, searches each core in both directions, proves the result. It shows the longest it can take
-  before it starts, and goes on where it was after a stop or a crash.
-- **Blames the right core:** while one is searched the others are at 0. Calculation errors, machine checks from the Windows log and crashes
-  count against the core they belong to, also a crash in a game last night. A value that failed is not offered again.
-- **Proves as long as you like:** each round takes other loads, for example over night, and the result says how many rounds held.
-- **Knows your best cores:** the cores that boost highest (on dual-CCD CPUs, per CCD) keep more safety, because they also carry most of the everyday load.
-- **Tests like a game:** besides steady load there are pauses, bursts and the rhythm of a game, for crashes that full load never shows; CPUs with AVX-512F (Zen 4 / Zen 5) also get an extra AVX-512 proof step.
-- **Tells you what holds you back:** if the processor runs into its temperature limit, it names the cores and the MHz they lost.
-- **Fourteen ready-made tests,** a page for your own, and everything on the command line too.
-- **Works with an agent:** `pbo mcp` lets Claude and others read everything; with a switch you turn by hand they can do everything.
-- **German and English,** dark and light.
+| Benefit | What it means for you |
+|---|---|
+| **One-click setup & start** | Downloads the required driver and test tools automatically and checks every file. |
+| **No reboot loop** | Tests cores live in Windows instead of restarting into BIOS for every single step. |
+| **Catches hidden slowdowns** | Measures real speed before and after tuning so a "stable" core that quietly slows down gets flagged. |
+| **Tests real-life loads** | Checks idle, wake-up, light bursts, and game-like load changes — not just full-blast heat. |
+| **Blames the right core** | Isolates each core while searching and reads Windows crash logs so bad values are skipped next time. |
+| **Recovers safely after a crash** | Continues automatically after a reboot (with a safety cap so it never loops endlessly). |
+| **Clear BIOS list at the end** | Shows every finished value side by side — copy it or save it as a simple HTML page. |
+| **Works at your pace** | Start with **Express** for a quick check, then confirm with **Fast**, **Balanced**, or **Thorough**. |
+| **English & German, light & dark** | Built for beginners first, with optional advanced controls tucked out of the way. |
 
 ## What you need
 
-- Windows 10 or 11, 64 bit
-- A Ryzen with Curve Optimizer: Zen 3, Zen 4 or Zen 5, including X3D
+- **Windows 10 or 11** (64-bit)
+- **AMD Ryzen** with Curve Optimizer (**Zen 3, Zen 4, or Zen 5** desktop, including X3D)
 
-| Family | State |
+---
+
+<details>
+<summary><b>Supported CPU families &amp; verification status</b></summary>
+
+| Family | Status |
 |---|---|
-| Zen 3 desktop (Ryzen 5000) | developed and checked on a Ryzen 7 5800X3D |
-| Zen 4 desktop (Raphael) | unchecked in code (mandatory self-test); in use by testers (real failures caught on Ryzen 9 7950X3D) |
-| Zen 5 desktop (Granite Ridge) | unchecked in code (mandatory self-test) |
-| APUs / HEDT / Server (Cezanne, Rembrandt, Phoenix, Milan, Chagall, Strix, etc.) | kept read-only until mailbox IDs and fuse maps are verified on hardware |
+| Zen 3 desktop (Ryzen 5000) | Developed and checked on a Ryzen 7 5800X3D |
+| Zen 4 desktop (Raphael) | Unchecked in code (mandatory self-test); in tester use (real failures caught on Ryzen 9 7950X3D) |
+| Zen 5 desktop (Granite Ridge) | Unchecked in code (mandatory self-test) |
+| APUs / HEDT / Server (Cezanne, Rembrandt, Phoenix, Milan, Chagall, Strix, etc.) | Read-only until mailbox IDs and fuse maps are verified on hardware |
 
-On a family that is not checked the program first writes each core's own value back and reads it, before it changes anything.
+On unverified families, CoreCurve runs a mandatory read-back self-test on each core before changing any value.
 
-## Good to know
+</details>
 
-- **Catches silent clock stretching & idle crashes:** measures deterministic single-core throughput before vs. after tuning (flagging ≥ 5 % drops) and runs an explicit idle/wake-up integrity check when locking cores and proving results.
-- **Honest Express quick check:** 1-minute screening mode in a 2×2 grid alongside *Fast*, *Balanced*, and *Thorough*, clearly marked to verify stable values afterwards.
-- **Not code-signed.** Windows SmartScreen or Defender may warn. Every release lists its checksum; `corecurve version` shows the one you have.
-- **The driver** is [PawnIO](https://pawnio.eu/), signed and open source. It is loaded when it is needed and stays until the next restart.
-  Whether every anti-cheat accepts it has not been studied.
-- **What is checked and what is not** is written down: [safety and compatibility](rust/README.md).
+<details>
+<summary><b>Driver, SmartScreen &amp; anti-cheat details</b></summary>
 
-## Building it
+- **Not code-signed yet:** Windows SmartScreen or Defender may show a warning. Every release includes `SHA256SUMS.txt`; run `corecurve verify` or `corecurve version` to check your download.
+- **Hardware driver:** CoreCurve uses [PawnIO](https://pawnio.eu/) (signed, open source, LGPL-2.1 modules). It loads on demand and stays loaded until the next restart.
+- **Anti-cheat:** Not systematically audited across all anti-cheat vendors. No compatibility guarantee is made; see [safety and compatibility](rust/README.md).
+- **Privacy &amp; reports:** To report a Zen 4 / Zen 5 result or bug, run `corecurve report` (or `corecurve diag --anon`) and attach the file to an [issue](../../issues). Webhook tokens and Windows user profile paths are redacted automatically.
+- **Helper security:** The elevated helper (`corecurve helper`) runs **read-only by default**; mutating commands require `--token <token>` or `--allow-control`.
+
+</details>
+
+<details>
+<summary><b>Build from source, CLI &amp; MCP agents</b></summary>
 
 ```bash
 git clone https://github.com/BrightRaider/CoreCurve
@@ -67,22 +73,24 @@ cd CoreCurve/rust
 cargo build --release
 ```
 
-The crates, the commands and the release check are described in [`rust/README.md`](rust/README.md), the decisions behind the program in
-[`docs/rust/adr`](docs/rust/adr/README.md) (German).
+- **Single binary, two faces:** Running `corecurve.exe` without arguments opens the GUI; passing a subcommand runs the CLI (`diag`, `status`, `selftest`, `run`, `tune`, `auto`, `plan`, `helper`, `report`, `import`, `mcp`, `licenses`, and more).
+- **AI / MCP agents:** `corecurve mcp` exposes read-only tools by default. Write/control actions require manually flipping the **AGENT** switch inside the window (reset to off on every start).
+- **Architecture &amp; docs:** Full command reference in [`rust/README.md`](rust/README.md), design decisions in [`docs/rust/adr`](docs/rust/adr/README.md) (German), full technical changelog in [`docs/rust/CHANGELOG.md`](docs/rust/CHANGELOG.md).
 
-Reports help, most of all from Zen 4 and Zen 5: run `pbo report` and attach the file to an [issue](../../issues).
+</details>
 
-## The C# version
+<details>
+<summary><b>Previous version (PboStudio C# 1.1.3)</b></summary>
 
-PboStudio began as a .NET program. **1.1.3 is its last release** and gets no more fixes. `pbo import` takes over what it has learned.
-Its [manual](docs/USER_MANUAL.md), [Handbuch](docs/BENUTZER_HANDBUCH.md) and [changelog](CHANGELOG.md) stay here, its source is in `src/`.
+CoreCurve began as the .NET app **PboStudio**. **1.1.3** is the final C# release and receives no further updates; existing profiles and learned values can be imported with `corecurve import`. The legacy source remains in `src/`, alongside its [manual](docs/USER_MANUAL.md), [Handbuch](docs/BENUTZER_HANDBUCH.md), and [changelog](CHANGELOG.md).
 
-## License
+</details>
 
-GPL-3.0. PboStudio builds on register addresses and message numbers from
-[ZenStates-Core](https://github.com/irusanov/ZenStates-Core) (GPL-3.0) and contains two unchanged modules of
-[PawnIO](https://github.com/namazso/PawnIO.Modules) (LGPL-2.1). The licences of everything built in are in
-[`rust/THIRD-PARTY.txt`](rust/THIRD-PARTY.txt) and in the program itself (`pbo licenses`).
+<details>
+<summary><b>License &amp; third-party credits</b></summary>
 
-[Prime95](https://www.mersenne.org/) and [y-cruncher](http://www.numberworld.org/y-cruncher/) belong to their authors and are not part of
-PboStudio; they are fetched from their own sites.
+Licensed under **GPL-3.0**. Builds on register addresses and message numbers from [ZenStates-Core](https://github.com/irusanov/ZenStates-Core) (GPL-3.0) and unchanged [PawnIO](https://github.com/namazso/PawnIO.Modules) modules (LGPL-2.1). Full embedded licenses are in [`rust/THIRD-PARTY.txt`](rust/THIRD-PARTY.txt) and via `corecurve licenses`.
+
+[Prime95](https://www.mersenne.org/) and [y-cruncher](http://www.numberworld.org/y-cruncher/) belong to their respective authors and are downloaded from their official sites with SHA-256 verification.
+
+</details>

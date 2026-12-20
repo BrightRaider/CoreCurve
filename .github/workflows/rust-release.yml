@@ -70,4 +70,4 @@ jobs:
             dist/anleitung.md `
             dist/CHANGELOG.md `
             --title "CoreCurve $tag" `
-            --notes-file ../docs/rust/CHANGELOG.md
+            --notes-file ../docs/rust/RELEASE_NOTES.md
