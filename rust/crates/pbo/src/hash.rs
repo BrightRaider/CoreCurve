@@ -70,7 +70,7 @@ pub fn verify(args: &[String]) -> i32 {
 
 /// `pbo version`: the version and the checksum of this very file.
 pub fn version() -> i32 {
-    println!("pbo {}", env!("CARGO_PKG_VERSION"));
+    println!("corecurve {}", env!("CARGO_PKG_VERSION"));
     match std::env::current_exe().and_then(|p| sha256_file(&p)) {
         Ok(h) => println!("sha256 {h}"),
         Err(e) => eprintln!("could not read this program: {e}"),

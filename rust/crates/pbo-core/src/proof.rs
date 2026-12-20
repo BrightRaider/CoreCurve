@@ -61,10 +61,34 @@ pub fn loads(round: u32) -> Vec<Load> {
     ]
 }
 
+/// Loads of round `round`, optionally appending an AVX-512 leg on CPUs that advertise AVX-512F (e.g. Zen 4 / Zen 5).
+pub fn loads_with_avx512(round: u32, avx512: bool) -> Vec<Load> {
+    let mut list = loads(round);
+    if avx512 {
+        let (low, high) = PARTS[((round + 3) % PARTS.len() as u32) as usize];
+        list.push(Load {
+            engine: Engine::Prime95,
+            mode: Prime95Mode::Avx512,
+            fft: FftPreset::Custom(low, high),
+            light: false,
+            game: false,
+        });
+    }
+    list
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::BTreeSet;
+
+    #[test]
+    fn avx512_proof_adds_extra_leg_only_when_supported() {
+        assert_eq!(loads_with_avx512(0, false).len(), LOADS as usize);
+        let with = loads_with_avx512(0, true);
+        assert_eq!(with.len(), LOADS as usize + 1);
+        assert_eq!(with.last().unwrap().mode, Prime95Mode::Avx512);
+    }
 
     #[test]
     fn six_rounds_see_every_part_with_every_instruction_set() {

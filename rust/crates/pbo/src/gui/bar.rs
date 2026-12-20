@@ -119,8 +119,12 @@ impl App {
                         self.drawer = if telemetry { Some(0) } else { None };
                     }
                     if room_for_hint {
-                        ui_.label(egui::RichText::new("?").strong().color(p.muted))
-                            .on_hover_text(t(Key::Shortcuts));
+                        ui_.label(
+                            egui::RichText::new(format!("? {}", t(Key::HelpShort)))
+                                .size(ui::TEXT_SMALL)
+                                .color(p.muted),
+                        )
+                        .on_hover_text(t(Key::Shortcuts));
                     }
                 });
             });
@@ -172,19 +176,22 @@ impl App {
                     let series: [(&str, String, Vec<f32>, egui::Color32); 3] = [
                         (
                             t(Key::Temperature),
-                            s.temperature.map_or("n/a".into(), |v| format!("{v:.1} °C")),
+                            s.temperature
+                                .map_or(t(Key::NotAvailable).into(), |v| format!("{v:.1} °C")),
                             self.temp.iter().copied().collect(),
                             p.danger,
                         ),
                         (
                             t(Key::Power),
-                            s.ppt_watts.map_or("n/a".into(), |v| format!("{v:.1} W")),
+                            s.ppt_watts
+                                .map_or(t(Key::NotAvailable).into(), |v| format!("{v:.1} W")),
                             self.ppt.iter().copied().collect(),
                             p.accent,
                         ),
                         (
                             t(Key::CoreVoltage),
-                            s.core_volts.map_or("n/a".into(), |v| format!("{v:.3} V")),
+                            s.core_volts
+                                .map_or(t(Key::NotAvailable).into(), |v| format!("{v:.3} V")),
                             self.vcore.iter().copied().collect(),
                             p.info,
                         ),
@@ -202,7 +209,7 @@ impl App {
                         .enumerate()
                         .map(|(c, v)| match v {
                             Some(x) => format!("{c}: {x:.3}"),
-                            None => format!("{c}: n/a"),
+                            None => format!("{c}: {}", t(Key::NotAvailable)),
                         })
                         .collect();
                     if !vids.is_empty() {

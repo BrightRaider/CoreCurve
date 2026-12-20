@@ -8,10 +8,13 @@
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use pbo_core::knowledge::{CoreKnowledge, Knowledge};
 use serde_json::{json, Value};
+
+static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone)]
 pub struct Store {
@@ -26,23 +29,54 @@ pub fn program_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
+/// Base directory for writable runtime data (`runs/`, reports, diag).
+/// When installed under a protected system directory (e.g. `C:\Program Files`), data moves to `%ProgramData%\CoreCurve`;
+/// portable installations keep data right next to `corecurve.exe`.
+pub fn data_root() -> PathBuf {
+    if crate::commands::in_protected_folder() {
+        if let Some(pd) = std::env::var_os("ProgramData") {
+            return PathBuf::from(pd).join("CoreCurve");
+        }
+    }
+    program_dir()
+}
+
 pub fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
-    let temp = path.with_extension(format!("tmp.{}", std::process::id()));
-    {
+    let seq = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let temp = path.with_extension(format!("tmp.{}.{seq}", std::process::id()));
+    let write_res = (|| -> std::io::Result<()> {
         let mut file = fs::File::create(&temp)?;
         file.write_all(bytes)?;
-        file.sync_all()?;
+        file.sync_all()
+    })();
+    if let Err(e) = write_res {
+        let _ = fs::remove_file(&temp);
+        return Err(e);
     }
-    fs::rename(&temp, path)
+    // Brief retries handle transient antivirus/indexer sharing violations on Windows.
+    let mut last_err = None;
+    for attempt in 0..5 {
+        match fs::rename(&temp, path) {
+            Ok(()) => return Ok(()),
+            Err(e) => {
+                last_err = Some(e);
+                if attempt < 4 {
+                    std::thread::sleep(Duration::from_millis(20 * (attempt + 1)));
+                }
+            }
+        }
+    }
+    let _ = fs::remove_file(&temp);
+    Err(last_err.unwrap_or_else(|| std::io::Error::other("rename failed")))
 }
 
 impl Store {
     pub fn beside_program() -> Store {
         Store {
-            root: program_dir().join("runs"),
+            root: data_root().join("runs"),
         }
     }
 
@@ -63,7 +97,8 @@ impl Store {
     }
 
     fn write_json(&self, name: &str, value: &Value) -> std::io::Result<()> {
-        let text = serde_json::to_string_pretty(value).unwrap_or_default();
+        let text = serde_json::to_string_pretty(value)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
         atomic_write(&self.root.join(name), text.as_bytes())
     }
 
@@ -108,12 +143,33 @@ impl Store {
         Some((stamped.to_string(), current.to_string()))
     }
 
-    /// The memory of the search and the BIOS version it was gathered under. A missing or unreadable file is an empty
-    /// memory: losing it is a setback, never a reason to refuse to start.
+    /// The memory of the search and the BIOS version it was gathered under. A missing file is an empty memory; an
+    /// unreadable or unsupported-schema file is backed up rather than silently overwritten.
     pub fn load_knowledge(&self) -> (Knowledge, String) {
-        let Some(doc) = self.read_json("core_knowledge.json") else {
+        let path = self.root.join("core_knowledge.json");
+        let Ok(bytes) = fs::read(&path) else {
             return (Knowledge::new(), String::new());
         };
+        let text = String::from_utf8_lossy(&bytes);
+        let Ok(doc) = serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}')) else {
+            let backup = self
+                .root
+                .join(format!("core_knowledge.corrupt.{}.json", now_unix()));
+            let _ = fs::rename(&path, &backup);
+            eprintln!(
+                "warning: core_knowledge.json could not be parsed; backed up to {}",
+                backup.display()
+            );
+            return (Knowledge::new(), String::new());
+        };
+        if let Some(ver) = doc.get("schema_version").and_then(Value::as_u64) {
+            if ver > 1 {
+                eprintln!(
+                    "warning: core_knowledge.json uses newer schema_version {ver}; starting empty without overwriting"
+                );
+                return (Knowledge::new(), String::new());
+            }
+        }
         // The newer shape wraps the cores with a BIOS stamp; the older one is a bare map of cores.
         let (cores, bios) = match doc.get("Cores") {
             Some(c) => (
@@ -150,7 +206,7 @@ impl Store {
         }
         self.write_json(
             "core_knowledge.json",
-            &json!({ "BiosVersion": bios, "CpuName": pbo_os::brand_string(), "Cores": cores }),
+            &json!({ "schema_version": 1, "BiosVersion": bios, "CpuName": pbo_os::brand_string(), "Cores": cores }),
         )
     }
 
@@ -160,6 +216,14 @@ impl Store {
     /// and values are not judged here; `pbo_core::profile::check` decides what may be written.
     pub fn load_saved_profile(&self) -> Option<(String, std::collections::BTreeMap<i32, i32>)> {
         let doc = self.read_json("co_saved.json")?;
+        if let Some(ver) = doc.get("schema_version").and_then(Value::as_u64) {
+            if ver > 1 {
+                eprintln!(
+                    "warning: co_saved.json uses newer schema_version {ver}; ignoring saved profile"
+                );
+                return None;
+            }
+        }
         let cpu = doc["CpuName"].as_str()?.to_string();
         let map = doc["CoreMargins"].as_object()?;
         let mut margins = std::collections::BTreeMap::new();
@@ -181,7 +245,7 @@ impl Store {
         }
         self.write_json(
             "co_saved.json",
-            &json!({ "SavedAt": saved_at, "CpuName": cpu_name, "CoreMargins": map }),
+            &json!({ "schema_version": 1, "SavedAt": saved_at, "CpuName": cpu_name, "CoreMargins": map }),
         )
     }
 
@@ -201,6 +265,13 @@ impl Store {
         let Some(doc) = self.read_json("window.json") else {
             return WindowFile::default();
         };
+        if doc
+            .get("schema_version")
+            .and_then(Value::as_u64)
+            .is_some_and(|v| v > 1)
+        {
+            return WindowFile::default();
+        }
         WindowFile {
             dark: doc["dark"].as_bool(),
             language: doc["language"].as_str().map(str::to_string),
@@ -593,5 +664,30 @@ mod import_tests {
             });
         assert!(kept);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn saved_profile_carries_schema_version_and_refuses_newer_schema() {
+        let dir = std::env::temp_dir().join(format!("pbo-profile-schema-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let store = Store::at(dir.clone());
+        store
+            .save_profile("AMD Ryzen Test", &[-10, -15], "2026-12-20T00:00:00Z")
+            .unwrap();
+        let raw = fs::read_to_string(dir.join("co_saved.json")).unwrap();
+        let doc: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(doc["schema_version"], 1);
+        let (cpu, margins) = store.load_saved_profile().unwrap();
+        assert_eq!(cpu, "AMD Ryzen Test");
+        assert_eq!(margins.get(&0), Some(&-10));
+        assert_eq!(margins.get(&1), Some(&-15));
+        let newer = json!({
+            "schema_version": 2,
+            "CpuName": "AMD Ryzen Test",
+            "CoreMargins": { "0": -20 }
+        });
+        fs::write(dir.join("co_saved.json"), newer.to_string()).unwrap();
+        assert!(store.load_saved_profile().is_none());
+        let _ = fs::remove_dir_all(&dir);
     }
 }

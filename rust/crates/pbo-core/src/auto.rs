@@ -1,11 +1,12 @@
-//! How hard Auto works: three intensities, and what each one costs.
+//! How hard Auto works: four intensities, and what each one costs.
 //!
 //! A search that tests every single step at ten minutes is thorough, and for eight cores that have to walk from
 //! "nothing" down to the chip limit it is also a day or more. Most of that time is spent confirming steps that were
-//! never going to fail. So Auto has three speeds, and the person sees the worst case of the one chosen before it
+//! never going to fail. So Auto has four speeds, and the person sees the worst case of the one chosen before it
 //! starts:
 //!
-//! * **Fast**: big steps (three counts at a time), a few minutes per test. The headroom kept above the last value
+//! * **Express**: 1-minute steps for a quick first screening only (verify afterwards with Fast or Balanced).
+//! * **Fast**: big steps (five counts preselected), a few minutes per test. The headroom kept above the last value
 //!   that held covers the resolution. An afternoon at most.
 //! * **Normal**: big steps, minutes enough to catch what a short test misses. The default.
 //! * **Thorough**: single steps and the long tests, the way the first program did it. A night to a weekend.
@@ -24,8 +25,12 @@ use crate::tuner::{Headroom, Mode};
 /// is as precise as a shorter step, and it takes the fewest tests.
 pub const PRESELECTED_STEP: i32 = 5;
 
+/// Shared recommended starting intensity across GUI, `pbo auto`, and `pbo estimate`.
+pub const RECOMMENDED_INTENSITY: Intensity = Intensity::Fast;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Intensity {
+    Express,
     Fast,
     #[default]
     Normal,
@@ -33,11 +38,17 @@ pub enum Intensity {
 }
 
 impl Intensity {
-    pub const ALL: [Intensity; 3] = [Intensity::Fast, Intensity::Normal, Intensity::Thorough];
+    pub const ALL: [Intensity; 4] = [
+        Intensity::Express,
+        Intensity::Fast,
+        Intensity::Normal,
+        Intensity::Thorough,
+    ];
 
     /// The name in files and on the command line.
     pub fn id(self) -> &'static str {
         match self {
+            Intensity::Express => "express",
             Intensity::Fast => "fast",
             Intensity::Normal => "normal",
             Intensity::Thorough => "thorough",
@@ -54,6 +65,7 @@ impl Intensity {
     /// (one test per step), the third confirms what the search left.
     pub fn minutes(self, phase: i32) -> u32 {
         let (validate, search, confirm) = match self {
+            Intensity::Express => (1, 1, 1),
             Intensity::Fast => (2, 3, 3),
             Intensity::Normal => (3, 5, 6),
             Intensity::Thorough => (6, 6, 10),
@@ -172,11 +184,13 @@ mod tests {
 
     #[test]
     fn the_faster_the_intensity_the_shorter_the_campaign() {
-        let (fast, normal, thorough) = (
+        let (express, fast, normal, thorough) = (
+            total(Intensity::Express),
             total(Intensity::Fast),
             total(Intensity::Normal),
             total(Intensity::Thorough),
         );
+        assert!(express < fast, "{express} < {fast}");
         assert!(fast < normal, "{fast} < {normal}");
         assert!(normal < thorough, "{normal} < {thorough}");
     }

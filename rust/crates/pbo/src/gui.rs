@@ -61,6 +61,8 @@ struct MachineInfo {
     /// The best and the second best core, as the processor (or Windows, from its values) ranks them; none without a ranking.
     best: Option<usize>,
     second: Option<usize>,
+    /// All preferred cores across CCDs (used for extra +2 safety margin on dual-CCD CPUs).
+    preferred: Vec<usize>,
 }
 
 struct App {
@@ -79,6 +81,8 @@ struct App {
     continue_deadline: Option<Instant>,
     /// The Auto that is going on: where the campaign stands, so the window takes each next step.
     carry: Option<campaign::Auto>,
+    /// True while transitioning between two phases of one Auto campaign (keeps `auto_resume.txt` intact).
+    in_auto_transition: bool,
     /// How thorough Auto is: remembered with the plan.
     intensity: Intensity,
     /// The steps of the search Auto makes, when the person chose their own; none: those of the intensity.
@@ -96,6 +100,8 @@ struct App {
     link: Option<Link>,
     /// This window started the helper, so it ends it again when nothing is running.
     started_helper: bool,
+    /// Per-session token passed to the elevated helper so other non-elevated processes cannot drive it.
+    helper_token: Option<String>,
     /// Asked for the helper and waiting for it to answer.
     waiting_for_helper: Option<Instant>,
     quit: std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -113,6 +119,8 @@ struct App {
     agent_acted: Option<Instant>,
     /// The cores that were tested at the temperature limit in the run that is on the screen, and the clock each lost (MHz).
     throttled: BTreeMap<usize, Option<u32>>,
+    /// Measured baseline vs. tuned deterministic throughput per core (for before/after summary & clock-stretching detection).
+    benchmarks: BTreeMap<usize, pbo_core::stretch::BenchRecord>,
     /// The run on the screen was started by the agent.
     run_by_agent: bool,
     /// The theme was changed from outside the drawing and has to be applied.
@@ -175,6 +183,8 @@ struct App {
     setup_busy: Option<Receiver<Result<(), String>>>,
     /// Why the last setup step failed; shown in Drivers & Engines until the next one is started.
     setup_problem: Option<String>,
+    /// Cached status for the Setup dialog so opening it does not hammer PawnIO/disk at 60 Hz.
+    setup_cache: Option<(Instant, bool, bool, bool, String)>,
     /// Putting the proven values back after a cut-off run.
     restore_busy: Option<Receiver<i32>>,
     /// The last run did not end (a state file is there).
@@ -251,9 +261,10 @@ impl App {
             pending_continue: None,
             continue_deadline: None,
             carry: None,
+            in_auto_transition: false,
             // Chosen beforehand: the quick run is the efficient one (the proof at the end is the same length in every run of
             // it, and short tests of 2 to 3 minutes are what find a core that does not hold).
-            intensity: Intensity::Fast,
+            intensity: pbo_core::auto::RECOMMENDED_INTENSITY,
             auto_step: None,
             next_phase: 0,
             run_phase: 0,
@@ -262,6 +273,7 @@ impl App {
             machine,
             link,
             started_helper: false,
+            helper_token: None,
             waiting_for_helper: None,
             quit: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
             info,
@@ -277,6 +289,7 @@ impl App {
             agent_allowed: false,
             agent_acted: None,
             throttled: BTreeMap::new(),
+            benchmarks: BTreeMap::new(),
             run_by_agent: false,
             theme_changed: false,
             at_the_end: AtTheEnd::Nothing,
@@ -318,6 +331,7 @@ impl App {
             readiness: None,
             setup_busy: None,
             setup_problem: None,
+            setup_cache: None,
             restore_busy: None,
             interrupted: false,
             edit: std::collections::BTreeMap::new(),
@@ -421,6 +435,7 @@ impl App {
             suggested_start: r.suggested_start,
             best: r.best,
             second: r.second,
+            preferred: [r.best, r.second].into_iter().flatten().collect(),
         });
         self.held = r.margins.clone();
     }
@@ -482,6 +497,7 @@ impl App {
         self.run_from = None;
         self.run_by_agent = false;
         self.throttled.clear();
+        self.benchmarks.clear();
         self.auto_end = None;
         self.rounds = 0;
     }
@@ -491,13 +507,18 @@ impl App {
             Ok(next) => {
                 self.state = next;
                 // A run that is over (however it ended) is nothing to carry on after a crash.
+                // During a multi-phase Auto transition keep `auto_resume.txt` so MAX_RESUMES_IN_A_ROW spans all phases.
                 if matches!(
                     self.state,
                     State::Ready | State::Finished | State::Halted(_)
                 ) && !self.is_preview()
                 {
                     let _ = std::fs::remove_file(self.store.root.join("auto_last.txt"));
-                    let _ = std::fs::remove_file(self.store.root.join("auto_resume.txt"));
+                    let keep_resume = self.in_auto_transition
+                        || (self.carry.is_some() && matches!(self.state, State::Finished));
+                    if !keep_resume {
+                        let _ = std::fs::remove_file(self.store.root.join("auto_resume.txt"));
+                    }
                 }
             }
             Err(e) => self
@@ -612,6 +633,9 @@ impl App {
                     if let Some((core, lost)) = pbo_core::throttle::read_line(&l) {
                         self.throttled.insert(core, lost);
                     }
+                    if let Some((core, record)) = pbo_core::stretch::read_line(&l) {
+                        self.benchmarks.insert(core, record);
+                    }
                     self.log.push(l)
                 }
                 Event::Sample(sample) => {
@@ -684,7 +708,7 @@ impl App {
             return;
         }
         self.last_refresh = Instant::now();
-        let link = Link::new(WINDOW_PIPE);
+        let link = Link::new_with_token(WINDOW_PIPE, self.helper_token.clone());
         if let Ok(remote) = link.status() {
             self.waiting_for_helper = None;
             self.apply_remote(&remote);
@@ -809,13 +833,17 @@ impl App {
         };
         let end = match auto.next(&view.step, &self.held_map()) {
             Verdict::Run => {
+                self.in_auto_transition = true;
                 if self.state == State::Finished {
                     self.command(Command::Dismiss);
                 }
                 self.start_auto();
+                self.in_auto_transition = false;
                 // A start that did not happen (no cores) leaves the window ready: there is nothing to go on with.
                 if self.state != State::Ready {
                     self.carry = Some(auto);
+                } else if !self.is_preview() {
+                    let _ = std::fs::remove_file(self.store.root.join("auto_resume.txt"));
                 }
                 return;
             }
@@ -826,6 +854,10 @@ impl App {
             Verdict::Done => AutoEnd::Proven,
             Verdict::NeedsSetup | Verdict::Stalled => AutoEnd::NotProven,
         };
+        if !self.is_preview() {
+            let _ = std::fs::remove_file(self.store.root.join("auto_last.txt"));
+            let _ = std::fs::remove_file(self.store.root.join("auto_resume.txt"));
+        }
         self.auto_end = Some(end);
         // Only when something was run: an Auto that has nothing to do must not switch the computer off.
         if self.state == State::Finished {
@@ -883,6 +915,27 @@ impl App {
         if let Some(cores) = a.cores {
             self.plan.cores = cores;
             self.none_selected = false;
+        }
+        if let Some(hook) = a.webhook {
+            self.webhook = hook;
+        }
+        if let Some(no_rp) = a.no_restore_point {
+            self.restore_point = !no_rp;
+        }
+        if let Some(pause) = a.pause {
+            self.plan.pause = pause;
+        }
+        if let Some(yc_tests) = a.yc_tests {
+            self.plan.yc_tests = yc_tests;
+        }
+        if let Some(yc_mem) = a.yc_memory {
+            self.plan.yc_memory_mb = yc_mem;
+        }
+        if let Some(order) = a.order {
+            self.plan.order = order;
+        }
+        if let Some(transient) = a.transient {
+            self.plan.transient = transient;
         }
     }
 
@@ -1087,6 +1140,13 @@ struct AutoArgs {
     cores: Option<Vec<usize>>,
     keep_proving: bool,
     shut_down: bool,
+    webhook: Option<String>,
+    no_restore_point: Option<bool>,
+    pause: Option<u32>,
+    yc_tests: Option<Option<Vec<String>>>,
+    yc_memory: Option<Option<u32>>,
+    order: Option<pbo_core::order::CoreOrder>,
+    transient: Option<pbo_core::transient::Transient>,
 }
 
 fn parse_auto_args(args: &[String]) -> AutoArgs {
@@ -1104,6 +1164,48 @@ fn parse_auto_args(args: &[String]) -> AutoArgs {
             "--fine" => out.step = Some(1),
             "--keep-proving" => out.keep_proving = true,
             "--shutdown" => out.shut_down = true,
+            "--no-restore-point" => out.no_restore_point = Some(true),
+            "--webhook" => {
+                out.webhook = it
+                    .next()
+                    .filter(|u| crate::around::is_web_address(u))
+                    .cloned();
+            }
+            "--pause" => {
+                out.pause = it
+                    .next()
+                    .and_then(|v| v.parse::<u32>().ok())
+                    .map(|s| s.min(300));
+            }
+            "--yc-tests" => {
+                if let Some(raw) = it.next() {
+                    let tags: Vec<String> = raw
+                        .split(',')
+                        .filter_map(pbo_core::engine::ycruncher_tag)
+                        .map(str::to_string)
+                        .collect();
+                    if !tags.is_empty() {
+                        out.yc_tests = Some(Some(tags));
+                    }
+                }
+            }
+            "--yc-memory" => {
+                if let Some(mb) = it.next().and_then(|v| v.parse::<u32>().ok()) {
+                    if (16..=4096).contains(&mb) {
+                        out.yc_memory = Some(Some(mb));
+                    }
+                }
+            }
+            "--order" => {
+                out.order = it
+                    .next()
+                    .and_then(|v| pbo_core::order::CoreOrder::from_id(v));
+            }
+            "--transient" => {
+                out.transient = it
+                    .next()
+                    .and_then(|v| pbo_core::transient::Transient::from_text(v));
+            }
             "--guardband" => {
                 out.guardband = it
                     .next()
@@ -1163,14 +1265,14 @@ pub fn run() -> i32 {
     os::handle_ctrl_c();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("PboStudio")
+            .with_title("CoreCurve")
             .with_icon(icon())
             .with_inner_size([1180.0, 780.0])
             .with_min_inner_size([980.0, 668.0]),
         ..Default::default()
     };
     match eframe::run_native(
-        "PboStudio",
+        "CoreCurve",
         options,
         Box::new(|cc| Ok(Box::new(App::new(cc)))),
     ) {
@@ -1184,7 +1286,7 @@ pub fn run() -> i32 {
             } else {
                 Lang::En
             };
-            os::error_box("PboStudio", &text::window_failed(lang, &e.to_string()));
+            os::error_box("CoreCurve", &text::window_failed(lang, &e.to_string()));
             1
         }
     }
@@ -1246,6 +1348,37 @@ mod window_tests {
             root: std::env::temp_dir().join(format!("pbo-window-{tag}-{}", std::process::id())),
         };
         app
+    }
+
+    #[test]
+    fn auto_keeps_resume_counter_across_phase_transition_and_clears_it_on_end() {
+        let mut app = window("resume-guard");
+        let _ = std::fs::create_dir_all(&app.store.root);
+        let resume_file = app.store.root.join("auto_resume.txt");
+        std::fs::write(&resume_file, "2 1700000000").unwrap();
+        app.carry = Some(campaign::Auto::default());
+        app.state = State::Running { phase: 1, core: 0 };
+        app.command(Command::Done);
+        assert_eq!(app.state, State::Finished);
+        assert!(
+            resume_file.is_file(),
+            "auto_resume.txt must survive Phase 1 -> Phase 2 finish"
+        );
+        // Transition with active Auto keeps resume counter until campaign truly ends.
+        app.in_auto_transition = true;
+        app.carry = None;
+        app.command(Command::Dismiss);
+        app.in_auto_transition = false;
+        assert!(
+            resume_file.is_file(),
+            "auto_resume.txt must survive Dismiss inside Auto transition"
+        );
+        // Stopping manually clears the crash-loop counter.
+        app.state = State::Running { phase: 2, core: 1 };
+        app.command(Command::Stop);
+        app.command(Command::Done);
+        assert!(!resume_file.exists(), "manual stop clears auto_resume.txt");
+        let _ = std::fs::remove_dir_all(&app.store.root);
     }
 
     #[test]

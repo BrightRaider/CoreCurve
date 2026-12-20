@@ -145,11 +145,20 @@ impl App {
                                 w::ButtonStyle::Accent,
                                 !waiting,
                             )
+                            .on_hover_text(t(Key::StartHelperTip))
                             .clicked()
                             {
                                 start_helper = true;
                             }
                         },
+                    );
+                    ui_.add(
+                        egui::Label::new(
+                            egui::RichText::new(t(Key::StartHelperTip))
+                                .size(ui::TEXT_SMALL - 1.0)
+                                .color(p.muted),
+                        )
+                        .wrap(),
                     );
                     if w::button(
                         ui_,
@@ -170,9 +179,16 @@ impl App {
                 }
             });
         });
-        if start_helper && os::relaunch_elevated_with(&format!("helper --pipe {WINDOW_PIPE}")) {
-            self.waiting_for_helper = Some(Instant::now());
-            self.started_helper = true;
+        if start_helper {
+            if let Some(token) = os::random_hex(16) {
+                if os::relaunch_elevated_with(&format!(
+                    "helper --pipe {WINDOW_PIPE} --token {token}"
+                )) {
+                    self.helper_token = Some(token);
+                    self.waiting_for_helper = Some(Instant::now());
+                    self.started_helper = true;
+                }
+            }
         }
     }
 
@@ -339,10 +355,7 @@ impl App {
         let driver_ready = self.info.is_some();
         let headroom = pbo_core::tuner::Headroom::new(
             self.plan.guardband,
-            [info.best, info.second]
-                .into_iter()
-                .flatten()
-                .map(|c| c as u32),
+            info.preferred.iter().map(|c| *c as u32),
         );
         let step = campaign::recommend(
             &cores,
@@ -454,7 +467,13 @@ impl App {
         } else {
             0
         };
-        let Some(plan) = Plan::campaign_step(&view.step, &base, self.intensity, round) else {
+        let Some(plan) = Plan::campaign_step_with_avx512(
+            &view.step,
+            &base,
+            self.intensity,
+            round,
+            os::has_avx512f(),
+        ) else {
             return;
         };
         // The run view calls the phase its step.
@@ -473,6 +492,7 @@ impl App {
         let lang = self.lang;
         let t = move |k: Key| text::tr(lang, k);
         let mut stop = false;
+        let mut now = false;
         let surface = ui::Surface {
             margin: 12.0,
             ..ui::Surface::inset(dark).tinted(p.accent, 0.16)
@@ -480,6 +500,7 @@ impl App {
         ui::surface(ui_, dark, surface, |ui_| {
             ui_.label(
                 egui::RichText::new(format!("{} {left} s", t(Key::AutoContinueIn)))
+                    .size(16.0)
                     .strong()
                     .color(p.accent),
             );
@@ -488,20 +509,36 @@ impl App {
                     .size(ui::TEXT_SMALL)
                     .color(p.muted),
             );
-            ui_.add_space(2.0);
-            if w::button(
-                ui_,
-                dark,
-                t(Key::AutoContinueStop),
-                w::ButtonStyle::Quiet,
-                true,
-            )
-            .clicked()
-            {
-                stop = true;
-            }
+            ui_.add_space(6.0);
+            ui_.horizontal(|ui_| {
+                ui_.spacing_mut().item_spacing.x = 8.0;
+                if w::button(
+                    ui_,
+                    dark,
+                    t(Key::AutoContinueStartNow),
+                    w::ButtonStyle::Accent,
+                    true,
+                )
+                .clicked()
+                {
+                    now = true;
+                }
+                if w::button(
+                    ui_,
+                    dark,
+                    t(Key::AutoContinueStop),
+                    w::ButtonStyle::Quiet,
+                    true,
+                )
+                .clicked()
+                {
+                    stop = true;
+                }
+            });
         });
-        if stop {
+        if now {
+            self.start_or_go_on_now();
+        } else if stop {
             self.cancel_continuation();
         }
     }
@@ -603,7 +640,9 @@ impl App {
 
         if self.show_bios {
             let mut open = true;
+            let mut close_clicked = false;
             let mut copy = false;
+            let mut save_page = false;
             let mut set_again = false;
             let earlier = self.earlier_result().cloned();
             let values = match &earlier {
@@ -650,9 +689,14 @@ impl App {
                     ui_.columns(2, |cols| {
                         for (c, v) in values.iter().enumerate() {
                             let line = if *v < 0 {
-                                format!("Core {c:>2}   {v:>4}   ({}, {})", t(Key::BiosNegative), -v)
+                                format!(
+                                    "{} {c:>2}   {v:>4}   ({}, {})",
+                                    t(Key::ColCore),
+                                    t(Key::BiosNegative),
+                                    -v
+                                )
                             } else {
-                                format!("Core {c:>2}   {v:>4}")
+                                format!("{} {c:>2}   {v:>4}", t(Key::ColCore))
                             };
                             cols[c / half.max(1)]
                                 .label(egui::RichText::new(line).monospace().size(13.0));
@@ -664,6 +708,18 @@ impl App {
                             .clicked()
                         {
                             copy = true;
+                        }
+                        if w::button(
+                            ui_,
+                            self.dark,
+                            t(Key::SavePage),
+                            w::ButtonStyle::Quiet,
+                            true,
+                        )
+                        .on_hover_text(t(Key::SavePageTip))
+                        .clicked()
+                        {
+                            save_page = true;
                         }
                         if earlier.is_some()
                             && self.bios_earlier
@@ -678,8 +734,18 @@ impl App {
                         {
                             set_again = true;
                         }
+                        ui_.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui_| {
+                            if w::button(ui_, self.dark, t(Key::Close), w::ButtonStyle::Quiet, true)
+                                .clicked()
+                            {
+                                close_clicked = true;
+                            }
+                        });
                     });
                 });
+            if save_page {
+                self.save_page();
+            }
             if set_again {
                 self.set_earlier_result();
             }
@@ -687,13 +753,13 @@ impl App {
                 let text = values
                     .iter()
                     .enumerate()
-                    .map(|(c, v)| format!("Core {c}: {v}"))
+                    .map(|(c, v)| format!("{} {c}: {v}", t(Key::ColCore)))
                     .collect::<Vec<_>>()
                     .join("\n");
                 ctx.copy_text(text);
                 self.say_toast(t(Key::Copied));
             }
-            self.show_bios = open;
+            self.show_bios = open && !close_clicked;
         }
 
         if self.show_setup {
@@ -847,23 +913,38 @@ impl App {
         let t = move |k: Key| text::tr(lang, k);
         let mut install: Option<&str> = None;
         let busy = self.setup_busy.is_some();
-        // A window without rights has no way to open the driver itself, but one that has a helper (which has the rights and read
-        // this very processor through it) has proof that the driver works.
-        let driver = if self.link.is_some() && self.info.is_some() {
+        let need_refresh = self
+            .setup_cache
+            .as_ref()
+            .is_none_or(|(at, ..)| at.elapsed() > Duration::from_secs(2));
+        if need_refresh {
+            let driver_ok = if self.link.is_some() && self.info.is_some() {
+                true
+            } else {
+                pbo_smu::driver_status().is_ok()
+            };
+            let p95 = crate::setup::prime95_present();
+            let yc = crate::setup::ycruncher_present();
+            let bios = os::bios_version().unwrap_or_default();
+            self.setup_cache = Some((Instant::now(), driver_ok, p95, yc, bios));
+        }
+        let (_, driver_ok, p95_ok, yc_ok, cached_bios) = self
+            .setup_cache
+            .clone()
+            .unwrap_or_else(|| (Instant::now(), false, false, false, String::new()));
+        let driver = if driver_ok {
             Ok(())
+        } else if self.link.is_none() && self.info.is_none() && !crate::machine::is_elevated() {
+            Err(pbo_smu::Error::DriverUnavailable(5))
         } else {
-            pbo_smu::driver_status()
+            Err(pbo_smu::Error::DriverUnavailable(2))
         };
         let rows = [
-            ("Prime95", "prime95", crate::setup::prime95_present()),
-            ("y-cruncher", "ycruncher", crate::setup::ycruncher_present()),
+            ("Prime95", "prime95", p95_ok),
+            ("y-cruncher", "ycruncher", yc_ok),
         ];
         let (brand, family, bios) = match &self.info {
-            Some(i) => (
-                i.brand.clone(),
-                i.family_name.clone(),
-                os::bios_version().unwrap_or_default(),
-            ),
+            Some(i) => (i.brand.clone(), i.family_name.clone(), cached_bios),
             None => (String::new(), String::new(), String::new()),
         };
         ui::row(ui_, t(Key::InfoProcessor), None, |ui_| {
@@ -876,6 +957,17 @@ impl App {
                 ui::chip(ui_, dark, t(Key::BiosOld), ChipKind::Accent);
             }
         });
+        let now = os::local_time();
+        if self.platform.bios_is_old(now.year, now.month) {
+            ui_.add(
+                egui::Label::new(
+                    egui::RichText::new(t(Key::BiosOldTip))
+                        .size(ui::TEXT_SMALL - 1.0)
+                        .color(ui::palette(dark).muted),
+                )
+                .wrap(),
+            );
+        }
         if let Some(speed) =
             text::memory(lang, self.platform.memory_now, self.platform.memory_rated)
         {
@@ -885,6 +977,16 @@ impl App {
                     ui::chip(ui_, dark, t(Key::MemoryProfileOff), ChipKind::Accent);
                 }
             });
+            if self.platform.memory_below_rating() {
+                ui_.add(
+                    egui::Label::new(
+                        egui::RichText::new(t(Key::MemoryProfileTip))
+                            .size(ui::TEXT_SMALL - 1.0)
+                            .color(ui::palette(dark).muted),
+                    )
+                    .wrap(),
+                );
+            }
         }
         ui_.separator();
         for (label, key, ok) in rows {

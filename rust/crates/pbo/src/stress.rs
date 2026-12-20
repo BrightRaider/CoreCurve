@@ -42,6 +42,10 @@ pub fn engine_roots() -> Vec<PathBuf> {
         roots.push(PathBuf::from(custom));
     }
     let mut dir = Some(crate::store::program_dir());
+    let data = crate::store::data_root();
+    if data != crate::store::program_dir() {
+        roots.push(data.join("engines"));
+    }
     for _ in 0..6 {
         let Some(d) = dir else { break };
         roots.push(d.join("engines"));
@@ -132,10 +136,21 @@ pub struct Stress {
     child: Child,
     kind: EngineKind,
     output: PathBuf,
+    temp_files: Vec<PathBuf>,
+    read_offset: u64,
+    partial: Vec<u8>,
     tail: LogTail,
     cycles: Prime95Cycles,
     yc_headers: u32,
     exit_reported: bool,
+}
+
+impl Drop for Stress {
+    fn drop(&mut self) {
+        for f in &self.temp_files {
+            let _ = fs::remove_file(f);
+        }
+    }
 }
 
 /// The bits of `threads` logical processors, as an affinity mask. `None` when one does not fit in a single
@@ -205,6 +220,9 @@ impl Stress {
                     child,
                     kind: setup.kind,
                     output: dir.join("results.txt"),
+                    temp_files: Vec::new(),
+                    read_offset: 0,
+                    partial: Vec::new(),
                     tail: LogTail::default(),
                     cycles: Prime95Cycles::default(),
                     yc_headers: 0,
@@ -253,7 +271,10 @@ impl Stress {
                 Ok(Stress {
                     child,
                     kind: setup.kind,
-                    output: log,
+                    output: log.clone(),
+                    temp_files: vec![log, config],
+                    read_offset: 0,
+                    partial: Vec::new(),
                     tail: LogTail::default(),
                     cycles: Prime95Cycles::default(),
                     yc_headers: 0,
@@ -297,12 +318,39 @@ impl Stress {
         self.child.suspender()
     }
 
+    /// Reads only newly appended bytes since the previous poll (handles truncation cleanly).
+    fn read_new_bytes(&mut self) -> Option<Vec<u8>> {
+        use std::io::{Read, Seek, SeekFrom};
+        let mut file = fs::File::open(&self.output).ok()?;
+        let len = file.metadata().ok()?.len();
+        if len < self.read_offset {
+            self.read_offset = 0;
+            self.partial.clear();
+            self.tail.offset = 0;
+        }
+        if len == self.read_offset {
+            return None;
+        }
+        file.seek(SeekFrom::Start(self.read_offset)).ok()?;
+        let mut fresh = Vec::new();
+        file.read_to_end(&mut fresh).ok()?;
+        self.read_offset += fresh.len() as u64;
+        self.partial.extend_from_slice(&fresh);
+        Some(self.partial.clone())
+    }
+
     /// New failures since the last poll: from the new complete lines of the output file, and, once, the engine
     /// having ended by itself.
     pub fn poll(&mut self) -> Vec<Failure> {
         let mut failures = Vec::new();
-        let content = fs::read(&self.output).ok();
-        for line in self.tail.poll(content.as_deref()) {
+        let content = self.read_new_bytes();
+        let lines = self.tail.poll(content.as_deref());
+        if self.tail.offset > 0 {
+            let drained = self.tail.offset.min(self.partial.len());
+            self.partial.drain(..drained);
+            self.tail.offset = 0;
+        }
+        for line in lines {
             match self.kind {
                 EngineKind::Prime95 => {
                     let classified = engine::classify_prime95(&line);

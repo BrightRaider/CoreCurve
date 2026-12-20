@@ -1,6 +1,63 @@
-# Changelog of the Rust rebuild
+# Changelog of CoreCurve (formerly PboStudio Rust rebuild)
 
-Kept apart from the root `CHANGELOG.md`: the C# release workflow uses that whole file as its release text, and nothing of the Rust version has been released.
+Kept apart from the root `CHANGELOG.md` (legacy C# `1.1.3` release notes).
+
+## 1.0.0 — 2026-12-20 (fresh cut as CoreCurve)
+
+Renamed from **PboStudio** to **CoreCurve** (`corecurve.exe`, release tags `corecurve-v*`), starting cleanly at `1.0.0`. Legacy `PboStudio` runs/settings can still be imported with `corecurve import`.
+
+### Added in 1.0.0
+
+- **Deterministic throughput clock-stretching detection (`pbo-core::stretch`, `pbo-os::bench`):** measures median ops/s on the target core with a pinned deterministic micro-benchmark at the starting value and again after tuning. Drops of ≥ 5 % flag likely clock stretching even when reported clocks stay high (Zen 4 / Zen 5 focus).
+- **Before/after throughput summary:** shown on the Auto result page, in logs, and in `result.html` (*Throughput vs. start: +X.X % avg across N cores*).
+- **Explicit idle/wake-up integrity check:** pauses cores to allow C-state entry and wakes them with repeated deterministic compute bursts (12 cycles) when locking a core in `tune` and during proof runs (`run` with full proof legs).
+- **`Express` intensity (`--intensity express`):** adds a 1-minute-per-test quick-screening mode in a sleek 2×2 intensity grid so beginners are not deterred by multi-hour worst-case estimates, with a clear notice to verify stable results afterwards with *Fast* or *Balanced*.
+- **Clean rebrand (`CoreCurve` / `corecurve.exe`):** window title, header (`CORE CURVE`), CLI `version`, `CoreCurveResume` logon task, `%ProgramData%\CoreCurve`, `CoreCurve_Run` / `CoreCurve_Agent` mutexes, HTML export, report header, MCP server title (`corecurve`), and release workflow (`corecurve-v*`).
+
+*(Below: prior unreleased `1.4.0` hardening, refactoring, GUI overhaul, and `1.3.0` / `1.2.x` history under the former name PboStudio.)*
+
+## 1.4.0 — 2026-12-20 (unreleased, merged into CoreCurve 1.0.0)
+
+Security, hardware-safety, and reliability release completing the full audit remediation, runtime wiring of prepared helpers, and schema versioning. Note: `1.3.0` below remained an untagged pre-release; `1.4.0` is the release bump that includes the breaking default change (`pbo helper` read-only by default).
+
+### Added & wired
+
+- **Per-CCD preferred-core headroom on dual-CCD CPUs:** `Machine::preferred_cores` now uses `pbo_core::quality::core_qualities_per_ccd`, preserving the extra +2 safety margin for the best cores on *each* CCD instead of only globally.
+- **Automatic AVX-512 proof leg:** on CPUs advertising AVX-512F (e.g. Zen 4 / Zen 5), Auto Step 3 appends a 6th rotating Prime95 AVX-512 proof leg via `Plan::campaign_step_with_avx512(..., os::has_avx512f())`. (The pre-run time estimate currently reflects the 5 base legs; the extra leg adds one more test slot per core on AVX-512F CPUs.)
+- **Custom y-cruncher settings in `Plan` and Auto resume:** `yc_tests` and `yc_memory_mb` (validated to `16..=4096` MiB per logical processor) are now first-class fields on `Plan`, persisted in TOML/JSON/pairs only when set (keeping default serialization backward-compatible), emitted in `Plan::command_line()`, and preserved across GUI Auto resume.
+- **Enforced write-path self-test inside `Machine::set_margin`:** unverified CPU families now refuse any `set_margin` write until `selftest()` or `selftest_step()` succeeds with verified read-back.
+- **Shared clock-stretching predicate:** `session.rs` now delegates sustained clock-stretching detection directly to `pbo_app::ports::is_clock_stretching`.
+- **Schema versioning for saved logon profiles:** `co_saved.json` now carries `schema_version: 1`; newer unknown schemas are refused rather than misparsed.
+- **Diagnostic & export additions:** `pbo diag --anon` anonymized Markdown export, `pbo-app::ports` hardware-neutral traits + deterministic simulator tests, BIOS cheat sheet `<details>` section and confidence column in HTML result export, and `.github/workflows/rust-release.yml` for `rust-v*` tag releases (with co-located docs and no `--clobber`).
+
+### GUI polish & beginner clarity
+
+- **Fixed depth-bar scale and 16-core alignment (`gui/cores.rs`):** every core row now reserves a fixed right-side column width and wider core-label column (`Core 10`–`Core 15` no longer shift the stepper), so `-30` always renders longer than `-25`/`-20`. Limit and status combine into a single crisp pill with full hover tooltips; dual-CCD preferred cores show stars and feed into GUI time estimates (`MachineInfo.preferred`).
+- **Clearer beginner flows across every screen (`gui/panel.rs`, `gui/pages.rs`, `gui/extras.rs`, `gui/bar.rs`, `pbo-app/src/text.rs`):**
+  - First-start card adds a plain reassurance line (free official SHA-256-checked downloads, ~1 min, nothing changed in BIOS automatically).
+  - Crash-recovery countdown card consolidates *Start now* and *Do not carry on* into one box (removing the duplicate button below it).
+  - Crash-in-daily-use notice explains calmly that a crash while tuning is normal.
+  - Result screen promotes *Enter in the BIOS …* as the primary button on success, adds a plain next-step hint, and stops falling back to arbitrary non-error log lines when Auto ends early.
+  - BIOS dialog adds *Save as a page* and *Close* buttons right next to *Copy*.
+  - *Driver & Engines* adds one-line actionable tips when *EXPO/XMP off* or *BIOS older than a year* is flagged.
+  - *Advanced* keeps the command-line preview visible down to tighter heights (1-row fallback instead of vanishing below the heading) and fixes singular/plural grammar (`1 part adjusted` / `4 parts adjusted`).
+  - Bottom bar labels `? Help` / `? Hilfe` clearly; *Start the helper* carries a concise recommended tooltip.
+
+### Refactoring & dependency audit
+
+- **Split monolithic `commands.rs` (1870 lines) into focused submodules** under `rust/crates/pbo/src/commands/`: `mod.rs`, `options.rs`, `run.rs`, `tune.rs`, `ops.rs`, and `plan_cmd.rs` with zero behavior changes.
+- **Installed `cargo-audit` and resolved all 5 RustSec vulnerabilities + 1 unsound warning** in `rust/Cargo.lock`: upgraded `serde_json` (`1.0.154` → `1.0.157`), `tokio` (`1.54.0` → `1.54.2`), `url` (`2.5.8` → `2.5.9`), `rustix` (`1.1.5` → `1.1.6`), `serde`/`serde_core`/`serde_derive` (`1.0.229` → `1.0.230`), `pin-project-lite` (`0.2.17` → `0.2.19`), `clipboard-win` (`5.4.1` → `5.5.0`), and `form_urlencoded` (`1.2.2` → `1.2.3`). Only transitive `ttf-parser` (unmaintained) and `owned_ttf_parser` (yanked) remain from `egui` with no upstream patch yet (`cargo audit` exits `0`).
+
+### Security & hardening (audit remediation)
+
+- **Crash-loop protection preserved across GUI Auto phases:** `auto_resume.txt` is no longer deleted between Phase 1 and Phase 2 of a multi-phase GUI Auto campaign, ensuring `MAX_RESUMES_IN_A_ROW = 3` always triggers. All crash markers (`auto_last.txt`, `auto_resume.txt`, `auto_cancel`, `proof_round.txt`, `restore_point.txt`) now use `store::atomic_write` (unique temp file per write + retry on transient locks).
+- **Safer `state.json`, `core_knowledge.json` and `resume`:** `session.rs` aborts as `Inconclusive` instead of starting a test if `state.json` cannot be written. Corrupt or newer-schema `core_knowledge.json` files are backed up instead of silently overwritten (`schema_version: 1` added). `pbo resume` clears `state.json` only after `restore_proven`, and skips WHEA matching when `state.json`'s timestamp is unreadable instead of falling back to `1970-01-01`.
+- **Engine output parser & core parking correctness:** Prime95 and y-cruncher failure markers are now checked *before* `"passed"` so combined error lines can never be misclassified as passes. Failed core parking now aborts the affected core test/search instead of testing and blaming an unisolated core. `Parking::drop` retries failed restores up to 3 times with warnings.
+- **Named pipe & elevated helper hardening:** fixed `TOKEN_USER` buffer alignment UB in `pbo-os::pipe`, added `FILE_FLAG_FIRST_PIPE_INSTANCE` against pipe squatting, capped concurrent pipe clients (32), guarded `LocalFree` with Drop, rejected >64 KiB messages cleanly instead of truncating JSON, and added `--token <token>` / `--allow-control` auth to `pbo helper` (**read-only by default**). The GUI passes a CSPRNG per-session token (`BCryptGenRandom`). `helperlink` now parses `events` via `serde_json` and tolerates transient pipe errors; `helper.rs` caps unpolled buffered log lines.
+- **Report redaction, downloads & webhooks:** `pbo report` redacts Discord/webhook tokens and Windows user profile paths (`C:\Users\[user]\...`). `download::is_allowed` rejects backslash authority spoofing, `setup.rs` enforces the vendor allowlist on every redirect hop, copies PawnIO installers to a unique private temp directory before hashing and launching (eliminating TOCTOU), and cleans up temp directories via Drop guard. Webhooks send JSON via stdin (`--data-binary @-`) and block loopback/link-local/RFC1918 addresses.
+- **SMU, CPU allowlist & topology safety:** unverified APUs, HEDT and server models (Cezanne, Rembrandt, Phoenix, Milan, Chagall, Strix, etc.) are kept read-only until verified on hardware; only Vermeer (verified), Raphael desktop, and Granite Ridge desktop enable Curve Optimizer. Fixed sparse-CCD `enable_map` iteration (`topology::enabled_ccd_indices`, shared between `machine.rs` and `diag.rs`), held `PciBusLock` across both PM table update and read, added a 250 ms wall-clock timeout and error propagation to `wait_done`, checked `device.rs` buffer/name bounds, and rejected implausible CO values from `read_margin`.
+- **Detection, performance & maintainability:** added sustained clock-stretching detection (`requested_mhz` vs APERF/MPERF) logged in telemetry, QPC-bracketed median `tsc_mhz`, 1 ms multimedia timer guard for `Game`/`Bursts` pulses, seek-based incremental engine log polling with y-cruncher temp-file cleanup, `EventRecordID`-based WHEA cursor with error reporting (`wevtutil` failures logged instead of silently treated as 0 errors) and ID 46/47 logging, self-closing `<Data Name='ApicId'/>` fix, guarded `Suspender` handle + `Child::drop` exit wait, cached `srclient.dll` lookup, AMD vendor/leaf check in `threads_per_core`, and `%ProgramData%\PboStudio` automatic data directory when installed under protected system folders.
+- **UX & CI:** unified `parse_auto_args` (preserves `--webhook`, `--yc-tests`, `--yc-memory`, `--pause`, `--no-restore-point`, `--order`, `--transient`), unified `RECOMMENDED_INTENSITY`, cached Setup dialog status (no 60 Hz driver polling), fixed hard-coded `"n/a"` and made the command-line preview read-only, and moved live vendor download checks to a scheduled/manual job in `rust.yml`.
 
 ## 1.3.0 — 2026-12-18, pre-release
 

@@ -157,12 +157,14 @@ texts! {
     InfoSelftestFailed => ("Does not work on this processor. Nothing is written.", "Funktioniert auf diesem Prozessor nicht. Es wird nichts geschrieben."),
     Phases => ("Phases:", "Phasen:"),
     IntensityTitle => ("How thorough should Auto be?", "Wie gründlich soll Auto sein?"),
+    IntensityExpress => ("Express", "Express"),
     IntensityFast => ("Fast", "Schnell"),
     IntensityNormal => ("Balanced", "Ausgewogen"),
     IntensityThorough => ("Thorough", "Gründlich"),
-    IntensityFastHint => ("Short tests", "Kurze Tests"),
-    IntensityNormalHint => ("Longer tests", "Längere Tests"),
-    IntensityThoroughHint => ("Single steps, long tests", "Einzelne Schritte, lange Tests"),
+    IntensityExpressHint => ("Quick check only · verify after", "Nur Schnellcheck · danach prüfen"),
+    IntensityFastHint => ("Recommended · short tests", "Empfohlen · kurze Tests"),
+    IntensityNormalHint => ("Longer checks · more safety", "Längere Tests · mehr Sicherheit"),
+    IntensityThoroughHint => ("1-step fine · overnight", "Einzelschritte · über Nacht"),
     IntensityNote => ("Worst case: every core walks its whole way. Most stop much earlier.", "Ungünstigster Fall: Jeder Kern geht seinen ganzen Weg. Die meisten hören viel früher auf."),
     PhaseDone => ("done", "erledigt"),
     ColCore => ("Core", "Kern"),
@@ -212,7 +214,7 @@ texts! {
     CampaignSetup => ("Set up first", "Erst einrichten"),
     CampaignSetupBody => ("The driver or a test program is missing. Open Driver & Engines.", "Treiber oder Testprogramm fehlt. Treiber & Engines öffnen."),
     CampaignResume => ("Interrupted: nothing is lost, it carries on from the same place.", "Unterbrochen: Nichts geht verloren, es geht an derselben Stelle weiter."),
-    CampaignFresh => ("Three steps find the best value of every core and prove it. The first one only checks what the current values hold.", "Drei Schritte finden den besten Wert jedes Kerns und beweisen ihn. Der erste prüft nur, was die aktuellen Werte halten."),
+    CampaignFresh => ("Press Start and lean back. Three steps test every core automatically and give you ready-to-enter BIOS numbers.", "Start drücken und zurücklehnen. Drei Schritte testen jeden Kern automatisch und liefern fertige Werte fürs BIOS."),
     Step1 => ("Check what the current values hold", "Prüfen, was die aktuellen Werte halten"),
     Step2 => ("Lower each core until it gives", "Jeden Kern absenken, bis er nachgibt"),
     Step3 => ("Prove the result under every load type", "Das Ergebnis unter jeder Lastart beweisen"),
@@ -295,7 +297,7 @@ Die Werte im UEFI überstehen einen Neustart, die Live-Werte nicht. Wie die Kern
     PlanCustomRun => ("Run this plan", "Diesen Plan ausführen"),
     LeftAtMost => ("left at most", "noch höchstens"),
     NearlyDone => ("nearly done", "gleich fertig"),
-    ElsewhereTitle => ("Another PboStudio is testing", "Ein anderes PboStudio testet gerade"),
+    ElsewhereTitle => ("Another CoreCurve is testing", "Ein anderes CoreCurve testet gerade"),
     ElsewhereBody => ("The values on the left are its test values, not yours. They come back when it is done. Nothing can be started here until then.", "Die Werte links sind seine Testwerte, nicht Ihre. Sie kommen zurück, wenn es fertig ist. Bis dahin lässt sich hier nichts starten."),
     FirstTitle => ("Set up once, then press Start", "Einmal einrichten, dann nur noch Start"),
     FirstBody => ("Three free programs are needed. One button gets them all.", "Drei kostenlose Programme werden gebraucht. Ein Knopf holt sie alle."),
@@ -338,23 +340,41 @@ Die Werte im UEFI überstehen einen Neustart, die Live-Werte nicht. Wie die Kern
     IsolateTip => ("An error can then only come from the core under test. The others get their values back afterwards.", "Ein Fehler kann dann nur vom getesteten Kern kommen. Die anderen bekommen ihre Werte danach zurück."),
     PauseBetween => ("Pause", "Pause"),
     PauseBetweenTip => ("Rest between two cores, so that the next one starts cool.", "Ruhe zwischen zwei Kernen, damit der nächste kühl beginnt."),
+    FirstReassure => ("Free official downloads, checked by SHA-256. Takes about a minute. Nothing in your BIOS is changed automatically.", "Kostenlose Hersteller-Downloads, per SHA-256 geprüft. Dauert etwa eine Minute. Im BIOS wird nichts automatisch geändert."),
+    AutoEndedEarlyHint => ("Stopped before the proof finished. Press Continue to pick up where it stopped, or check the Log.", "Vor dem Abschluss des Beweises angehalten. Mit Fortsetzen geht es an derselben Stelle weiter, oder im Protokoll nachsehen."),
+    AutoContinueStartNow => ("Start now", "Jetzt starten"),
+    CrashNormalHint => ("A crash while tuning is normal: Windows helped pinpoint the core.", "Ein Absturz beim Tunen ist normal: Windows hat geholfen, den Kern zu finden."),
+    NextStepHint => ("Use your PC normally for a day, then click Enter in the BIOS to make these values permanent.", "Den PC erst einen Tag normal nutzen, dann auf Ins BIOS eintragen klicken, um die Werte dauerhaft zu sichern."),
+    HelpShort => ("Help", "Hilfe"),
+    MemoryProfileTip => ("Tip: enable EXPO/XMP in your BIOS so your memory runs at its rated speed.", "Tipp: EXPO/XMP im BIOS aktivieren, damit der Speicher mit vollem Takt läuft."),
+    BiosOldTip => ("Tip: newer BIOS versions can improve Curve Optimizer stability.", "Tipp: neuere BIOS-Versionen können die Curve-Optimizer-Stabilität verbessern."),
+    StartHelperTip => ("Recommended: keeps a run going even if you close this window.", "Empfohlen: ein Lauf läuft weiter, auch wenn dieses Fenster geschlossen wird."),
+    AtChipLimitShort => ("limit", "Limit"),
+    CoreHeldShort => ("held", "hielt"),
+    CoreFailedShort => ("failed", "Fehler"),
+    CorePreferredCcd => ("Preferred core of this CCD: Auto keeps two more steps of safety on it.", "Bevorzugter Kern dieses CCD: Auto hält bei ihm zwei Schritte mehr Sicherheit."),
+    ExpressNotice => ("Express is a quick screening only. Verify stable results afterwards with Fast or Balanced.", "Express ist nur ein erster Schnellcheck. Stabile Werte danach mit Schnell oder Ausgewogen prüfen."),
 }
 
 /// `Plan: all cores, about 26:05 at most` as a format, not a guess.
 pub fn plan_sentence(lang: Lang, core_count: usize, all: bool, longest_seconds: u64) -> String {
     let time = pbo_core::duration::hours(longest_seconds as i64);
-    match (lang, all) {
-        (Lang::En, true) => format!("Plan: all {core_count} cores, {time} at most"),
-        (Lang::En, false) => format!("Plan: {core_count} selected core(s), {time} at most"),
-        (Lang::De, true) => format!("Plan: alle {core_count} Kerne, höchstens {time}"),
-        (Lang::De, false) => format!("Plan: {core_count} gewählte(r) Kern(e), höchstens {time}"),
+    match (lang, all, core_count) {
+        (Lang::En, true, _) => format!("Plan: all {core_count} cores, {time} at most"),
+        (Lang::En, false, 1) => format!("Plan: 1 selected core, {time} at most"),
+        (Lang::En, false, _) => format!("Plan: {core_count} selected cores, {time} at most"),
+        (Lang::De, true, _) => format!("Plan: alle {core_count} Kerne, höchstens {time}"),
+        (Lang::De, false, 1) => format!("Plan: 1 gewählter Kern, höchstens {time}"),
+        (Lang::De, false, _) => format!("Plan: {core_count} gewählte Kerne, höchstens {time}"),
     }
 }
 
 pub fn adjusted(lang: Lang, parts: usize) -> String {
-    match lang {
-        Lang::En => format!("{parts} part(s) adjusted"),
-        Lang::De => format!("{parts} Teil(e) angepasst"),
+    match (lang, parts) {
+        (Lang::En, 1) => "1 part adjusted".to_string(),
+        (Lang::En, _) => format!("{parts} parts adjusted"),
+        (Lang::De, 1) => "1 Teil angepasst".to_string(),
+        (Lang::De, _) => format!("{parts} Teile angepasst"),
     }
 }
 
@@ -363,12 +383,12 @@ pub fn adjusted(lang: Lang, parts: usize) -> String {
 pub fn window_failed(lang: Lang, error: &str) -> String {
     match lang {
         Lang::En => format!(
-            "PboStudio could not open its window: {error}\n\nThe window is drawn with OpenGL, which comes from the graphics driver. \
+            "CoreCurve could not open its window: {error}\n\nThe window is drawn with OpenGL, which comes from the graphics driver. \
              This usually means the driver is damaged, often after a crash or an update. Reinstalling it (with DDU, the \
              Display Driver Uninstaller) helps.\n\nThe command line works without the window, for example: pbo auto"
         ),
         Lang::De => format!(
-            "PboStudio konnte sein Fenster nicht öffnen: {error}\n\nDas Fenster wird mit OpenGL gezeichnet, das vom \
+            "CoreCurve konnte sein Fenster nicht öffnen: {error}\n\nDas Fenster wird mit OpenGL gezeichnet, das vom \
              Grafiktreiber kommt. Meist ist der Treiber beschädigt, oft nach einem Absturz oder einem Update. Ihn neu zu \
              installieren (mit DDU, dem Display Driver Uninstaller) hilft.\n\nDie Kommandozeile geht auch ohne Fenster, \
              zum Beispiel: pbo auto"
@@ -526,6 +546,49 @@ pub fn memory_note(lang: Lang, now: &Option<u32>, rated: &Option<u32>) -> String
     match lang {
         Lang::En => format!("Your memory runs at {now} instead of {rated} MT/s. Turn EXPO/XMP on in the BIOS before Auto: it brings more than the curve, and the curve has to hold with it."),
         Lang::De => format!("Ihr Arbeitsspeicher läuft mit {now} statt {rated} MT/s. Schalten Sie EXPO/XMP im BIOS vor Auto ein: Das bringt mehr als die Kurve, und die Kurve muss damit halten."),
+    }
+}
+
+/// Summarizes before/after deterministic throughput across tuned cores.
+pub fn throughput_summary(lang: Lang, summary: &pbo_core::stretch::Summary) -> String {
+    let base = match (lang, summary.cores_measured) {
+        (Lang::En, 1) => format!(
+            "Throughput vs. start: {:+.1} % avg across 1 core",
+            summary.avg_delta_pct
+        ),
+        (Lang::En, n) => format!(
+            "Throughput vs. start: {:+.1} % avg across {n} cores",
+            summary.avg_delta_pct
+        ),
+        (Lang::De, 1) => format!(
+            "Durchsatz vs. Start: {:+.1} % Ø über 1 Kern",
+            summary.avg_delta_pct
+        ),
+        (Lang::De, n) => format!(
+            "Durchsatz vs. Start: {:+.1} % Ø über {n} Kerne",
+            summary.avg_delta_pct
+        ),
+    };
+    if summary.stretching_cores.is_empty() {
+        base
+    } else {
+        let list: Vec<String> = summary
+            .stretching_cores
+            .iter()
+            .map(usize::to_string)
+            .collect();
+        match (lang, summary.stretching_cores.len()) {
+            (Lang::En, 1) => format!("{base} · possible clock stretching on core {}", list[0]),
+            (Lang::En, _) => format!(
+                "{base} · possible clock stretching on cores {}",
+                list.join(", ")
+            ),
+            (Lang::De, 1) => format!("{base} · mögliches Clock-Stretching auf Kern {}", list[0]),
+            (Lang::De, _) => format!(
+                "{base} · mögliches Clock-Stretching auf Kernen {}",
+                list.join(", ")
+            ),
+        }
     }
 }
 
@@ -814,6 +877,7 @@ mod tests {
             Key::YcSetCurve,
             Key::AgentName,
             Key::PauseBetween,
+            Key::IntensityExpress,
         ];
         for k in Key::ALL {
             let (en, de) = (tr(Lang::En, *k), tr(Lang::De, *k));
@@ -830,14 +894,56 @@ mod tests {
     }
 
     #[test]
+    fn adjusted_has_singular_and_plural() {
+        assert_eq!(adjusted(Lang::En, 1), "1 part adjusted");
+        assert_eq!(adjusted(Lang::En, 4), "4 parts adjusted");
+        assert_eq!(adjusted(Lang::De, 1), "1 Teil angepasst");
+        assert_eq!(adjusted(Lang::De, 4), "4 Teile angepasst");
+    }
+
+    #[test]
     fn the_plan_sentence_carries_its_numbers() {
         assert_eq!(
             plan_sentence(Lang::En, 8, true, 3 * 3600 + 5 * 60),
             "Plan: all 8 cores, 3:05 at most"
         );
         assert_eq!(
+            plan_sentence(Lang::En, 1, false, 600),
+            "Plan: 1 selected core, 0:10 at most"
+        );
+        assert_eq!(
+            plan_sentence(Lang::De, 1, false, 600),
+            "Plan: 1 gewählter Kern, höchstens 0:10"
+        );
+        assert_eq!(
             plan_sentence(Lang::De, 2, false, 600),
-            "Plan: 2 gewählte(r) Kern(e), höchstens 0:10"
+            "Plan: 2 gewählte Kerne, höchstens 0:10"
+        );
+    }
+
+    #[test]
+    fn throughput_summary_uses_singular_and_plural() {
+        let one = pbo_core::stretch::Summary {
+            cores_measured: 1,
+            avg_delta_pct: 1.5,
+            stretching_cores: vec![2],
+        };
+        assert_eq!(
+            throughput_summary(Lang::De, &one),
+            "Durchsatz vs. Start: +1.5 % Ø über 1 Kern · mögliches Clock-Stretching auf Kern 2"
+        );
+        assert_eq!(
+            throughput_summary(Lang::En, &one),
+            "Throughput vs. start: +1.5 % avg across 1 core · possible clock stretching on core 2"
+        );
+        let two = pbo_core::stretch::Summary {
+            cores_measured: 2,
+            avg_delta_pct: 2.1,
+            stretching_cores: vec![],
+        };
+        assert_eq!(
+            throughput_summary(Lang::De, &two),
+            "Durchsatz vs. Start: +2.1 % Ø über 2 Kerne"
         );
     }
 }

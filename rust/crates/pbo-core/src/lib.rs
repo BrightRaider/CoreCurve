@@ -34,6 +34,7 @@ pub mod quality;
 pub mod readiness;
 pub mod runstate;
 pub mod search;
+pub mod stretch;
 pub mod throttle;
 pub mod transient;
 pub mod tuner;
@@ -111,7 +112,7 @@ pub mod margin {
     }
 
     /// The core mask the SMU addresses a core by. From Zen 3 on (family above 17h) it is the chiplet in
-    /// bits 31:28 and the slot within the chiplet in bits 22:20.
+    /// bits 31:28 and the slot within the chiplet in bits 22:20 (desktop 8-core CCD layout).
     pub fn core_mask(family: u32, ccd: u32, slot: u32) -> u32 {
         if family > 0x17 {
             (ccd << 28) | ((slot % 8) << 20)
@@ -119,6 +120,11 @@ pub mod margin {
             // Zen and Zen 2: complex number in bit 24, four slots per complex.
             (ccd << 28) | ((slot / 4 % 2) << 24) | ((slot % 4) << 20)
         }
+    }
+
+    /// Plausibility check for a Curve Optimizer margin returned by the SMU (rejects raw status codes).
+    pub fn is_plausible(value: i32) -> bool {
+        (-60..=60).contains(&value)
     }
 }
 
@@ -309,6 +315,14 @@ pub mod pm {
         }
     }
 
+    /// Default fallback table read size when the firmware version is not explicitly listed.
+    pub const DEFAULT_READ_SIZE: usize = 0x994;
+
+    /// Returns whether a known PM table layout exists for `version`.
+    pub fn has_layout(version: u32) -> bool {
+        layout_for(version).is_some()
+    }
+
     /// Size in bytes of the table for a version, from the vendored library. `None` when unknown.
     pub fn table_size(version: u32) -> Option<usize> {
         Some(match version {
@@ -438,6 +452,16 @@ pub mod topology {
             disable_map,
             count: if enabled > 0 { enabled } else { 1 },
         }
+    }
+
+    /// Enabled CCD indices from `enable_map` (handles sparse maps such as `0b10` where CCD0 is disabled).
+    pub fn enabled_ccd_indices(enable_map: u32) -> Vec<u32> {
+        if enable_map == 0 {
+            return vec![0];
+        }
+        (0..32)
+            .filter(|ccd| (enable_map & (1 << ccd)) != 0)
+            .collect()
     }
 
     /// Enabled cores in one chiplet from its core disable map (a set bit is a disabled core).

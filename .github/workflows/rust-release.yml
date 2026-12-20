@@ -1,0 +1,73 @@
+name: CoreCurve Release
+
+# Publishes a brand-new release for `corecurve-v*` tags without overwriting existing releases or assets.
+on:
+  push:
+    tags: ['corecurve-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: rust
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - name: Format check
+        run: cargo fmt --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Tests (including vectors and simulator)
+        run: cargo test --workspace --locked
+
+      - name: Build release binary
+        run: cargo build --release --locked
+
+      - name: Stage release bundle with co-located docs
+        shell: pwsh
+        run: |
+          $out = Join-Path $PWD "dist"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          Copy-Item "target/release/corecurve.exe" "$out/corecurve.exe"
+          Copy-Item "THIRD-PARTY.txt" "$out/THIRD-PARTY.txt"
+          Copy-Item "../LICENSE" "$out/LICENSE"
+          Copy-Item "../docs/rust/guide.md" "$out/guide.md"
+          Copy-Item "../docs/rust/anleitung.md" "$out/anleitung.md"
+          Copy-Item "../docs/rust/CHANGELOG.md" "$out/CHANGELOG.md"
+          $hash = (Get-FileHash "$out/corecurve.exe" -Algorithm SHA256).Hash.ToLower()
+          "$hash  corecurve.exe" | Set-Content -Path "$out/SHA256SUMS.txt" -Encoding ascii
+          Get-ChildItem $out | Format-Table Name, Length
+
+      - name: Publish GitHub Release (new tag only, never clobber)
+        if: startsWith(github.ref, 'refs/tags/corecurve-v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          gh release create $tag `
+            dist/corecurve.exe `
+            dist/SHA256SUMS.txt `
+            dist/THIRD-PARTY.txt `
+            dist/LICENSE `
+            dist/guide.md `
+            dist/anleitung.md `
+            dist/CHANGELOG.md `
+            --title "CoreCurve $tag" `
+            --notes-file ../docs/rust/CHANGELOG.md

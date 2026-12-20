@@ -5,7 +5,7 @@
 //! by an ordinary user. And a tool that hangs must not freeze the thread that asked: both output streams are read in the
 //! background and the wait is the only thing the caller blocks on, with a limit.
 
-use std::io::Read;
+use std::io::{Read, Write};
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -44,15 +44,46 @@ pub fn system_tool(relative_to_system32: &str) -> Option<PathBuf> {
 /// Runs a system tool to completion. `None` when the tool is missing, cannot be started, or does not finish in `timeout`
 /// (it is ended then).
 pub fn run(relative_to_system32: &str, args: &[&str], timeout: Duration) -> Option<Output> {
+    run_inner(relative_to_system32, args, None, timeout)
+}
+
+/// Runs a system tool feeding `stdin_bytes` to its standard input (avoids exposing secrets in process command lines).
+pub fn run_with_stdin(
+    relative_to_system32: &str,
+    args: &[&str],
+    stdin_bytes: &[u8],
+    timeout: Duration,
+) -> Option<Output> {
+    run_inner(relative_to_system32, args, Some(stdin_bytes), timeout)
+}
+
+fn run_inner(
+    relative_to_system32: &str,
+    args: &[&str],
+    stdin_bytes: Option<&[u8]>,
+    timeout: Duration,
+) -> Option<Output> {
     let path = system_tool(relative_to_system32)?;
     let mut child = Command::new(path)
         .args(args)
-        .stdin(Stdio::null())
+        .stdin(if stdin_bytes.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .creation_flags(CREATE_NO_WINDOW)
         .spawn()
         .ok()?;
+    if let Some(bytes) = stdin_bytes {
+        if let Some(mut stdin) = child.stdin.take() {
+            let payload = bytes.to_vec();
+            std::thread::spawn(move || {
+                let _ = stdin.write_all(&payload);
+            });
+        }
+    }
 
     fn drain<R: Read + Send + 'static>(mut r: R) -> std::thread::JoinHandle<Vec<u8>> {
         std::thread::spawn(move || {

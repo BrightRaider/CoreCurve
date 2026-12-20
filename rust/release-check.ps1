@@ -23,8 +23,8 @@ Step 'release build' { cargo build --release }
 $fresh = Join-Path ([IO.Path]::GetTempPath()) ("pbo-release-check-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory $fresh | Out-Null
 try {
-    Copy-Item target\release\pbo.exe $fresh
-    $program = Join-Path $fresh 'pbo.exe'
+    Copy-Item target\release\corecurve.exe $fresh
+    $program = Join-Path $fresh 'corecurve.exe'
     $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
     Step "the program says it is $version" {
         $says = (& $program version) -join "`n"

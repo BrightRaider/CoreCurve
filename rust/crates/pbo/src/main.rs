@@ -102,7 +102,7 @@ fn main() {
 /// The licence of this program and those of everything that is built into it (ADR-0013).
 fn licenses() -> String {
     format!(
-        "PboStudio {}\nThe source is at {}, under the licence that follows.\n\n{}\n\n{}",
+        "CoreCurve {}\nThe source is at {}, under the licence that follows.\n\n{}\n\n{}",
         env!("CARGO_PKG_VERSION"),
         env!("CARGO_PKG_REPOSITORY"),
         include_str!("../../../../LICENSE"),
@@ -111,10 +111,10 @@ fn licenses() -> String {
 }
 
 fn help() {
-    eprintln!("pbo {}", env!("CARGO_PKG_VERSION"));
+    eprintln!("corecurve {}", env!("CARGO_PKG_VERSION"));
     eprintln!();
     eprintln!(
-        "  pbo diag [--raw]     read this machine and write pbo-diag.txt next to the program"
+        "  pbo diag [--raw] [--anon]   read this machine and write pbo-diag.txt (or anonymized Markdown with --anon)"
     );
     eprintln!(
         "  pbo status           the Curve Optimizer value of every core and the live readings"
@@ -130,20 +130,20 @@ fn help() {
     );
     eprintln!("  pbo knowledge        what the program remembers about each core");
     eprintln!("  pbo whea [--days N]  the machine checks Windows has logged, by crash and by core");
-    eprintln!("  pbo auto [--intensity fast|normal|thorough]   the window's Auto without a window: all three phases, one after the other");
+    eprintln!("  pbo auto [--intensity express|fast|normal|thorough]   the window's Auto without a window: all three phases, one after the other");
     eprintln!("                       --keep-proving (go on proving until stopped), --shutdown (switch off at the end), --webhook URL (a message at the end)");
-    eprintln!("  pbo mcp              lets an agent (Claude and others) read and, with the switch AGENT in the window on, control PboStudio");
+    eprintln!("  pbo mcp              lets an agent (Claude and others) read and, with the switch AGENT in the window on, control CoreCurve");
     eprintln!("  pbo licenses         the licence of this program and of everything built into it");
     eprintln!("  pbo report           one file (pbo-report.txt) to attach to an issue");
     eprintln!("  pbo set CORE VALUE   set one core's value (checked, read back)");
     eprintln!("  pbo import [FOLDER]   take over what a 1.x install kept (memory, profile, logs)");
-    eprintln!("  pbo helper [--pipe NAME]   serve the processor to a window or module without rights, over a pipe");
+    eprintln!("  pbo helper [--pipe NAME] [--token TOKEN | --allow-control]   serve the processor over a pipe (read-only by default)");
     eprintln!("  pbo helper-call NAME MESSAGE   send one message to a helper");
     eprintln!("  pbo plan new|show|command|run FILE   the plan as a file you can edit and share");
     eprintln!("  pbo hash FILE...     SHA-256 of files; pbo verify FILE SHA256 compares; pbo version shows this program's");
     eprintln!("  pbo ready [--hours N]   ready for the night? a list that changes nothing");
     eprintln!("  pbo setup status|prime95|ycruncher|all   fetch the test programs (https, vendor domain, SHA-256 checked)");
-    eprintln!("  pbo estimate [--cores ..] [--guardband N] [--intensity fast|normal|thorough]   how long the campaign still has to run, phase by phase");
+    eprintln!("  pbo estimate [--cores ..] [--guardband N] [--intensity express|fast|normal|thorough]   how long the campaign still has to run, phase by phase");
     eprintln!("  pbo update [--beta]   is there a newer release? (only looks; never replaces the program)");
     eprintln!("  pbo save             keep the values the cores hold now as the profile for logon");
     eprintln!("  pbo autostart on|off|status   the task that runs 'pbo resume' at logon");

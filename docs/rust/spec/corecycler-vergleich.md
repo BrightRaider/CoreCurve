@@ -1,6 +1,6 @@
 # Vergleich mit CoreCycler
 
-Stand 2026-12-16 (am Code nachgeprüft, gegen CoreCycler 0.11.0.3 und die Entscheidung in [ADR-0018](../adr/0018-was-die-rust-fassung-koennen-muss.md)), gegen die Voreinstellungsdatei des öffentlichen Projekts (63 Einstellungen in zehn Abschnitten) und gegen
+Stand 2026-12-20 (**CoreCurve 1.0.0**, ehem. PboStudio — am Code nachgeprüft, gegen CoreCycler 0.11.0.3 und die Entscheidung in [ADR-0018](../adr/0018-was-die-rust-fassung-koennen-muss.md)), gegen die Voreinstellungsdatei des öffentlichen Projekts (63 Einstellungen in zehn Abschnitten) und gegen
 die C#-Fassung 1.1.3. „da" heißt: im Rust-Fenster oder in der Befehlszeile vorhanden. Es ist kein Code übernommen; verglichen
 wurde, was ein Werkzeug dieser Art können muss.
 
@@ -23,19 +23,19 @@ Verhalten bei einem Fehler, Ton).
 | Bei einem Fehler: Kern auslassen (`skipCoreOnError`), alles anhalten (`stopOnError`) | da als „Bei einem Fehler": Weiter, Kern aus (Voreinstellung wie bei CoreCycler), Anhalten. Gilt für Tests der gehaltenen Werte; eine Suche wird davon nicht berührt, denn Durchfallen ist ihr Weg zur Grenze |
 | Piepton und Blinken bei Fehler (`beepOnError`, `flashOnError`) | da: der Systemton bei einem Fehler (nur bei Tests der gehaltenen Werte) und am Ende des Laufs, und die Taskleiste des Fensters meldet das Ende (bei einem Fehler dringlicher). Ein Schalter „Ton bei Fehler und am Ende", in der Befehlszeile `--quiet` |
 | WHEA-Fehler im Ereignisprotokoll suchen, Warnung 19 mitzählen | da; ein Ereignis ohne Prozessor wird dem getesteten Kern angelastet, ein Ereignis eines anderen Kerns nicht |
-| Prime95: Befehlssatz, FFT-Bereich, freier Bereich | da: SSE, AVX, AVX2, AVX-512; acht Bereiche und **ein eigener Bereich** (kleinste und größte Größe in K, 4 bis 65536) |
+| Prime95: Befehlssatz, FFT-Bereich, freier Bereich | da: SSE, AVX, AVX2, AVX-512; acht Bereiche und **ein eigener Bereich** (kleinste und größte Größe in K, 4 bis 65536); auf AVX-512F-CPUs hängt Auto Phase 3 automatisch einen AVX-512-Beweisschritt an |
 | y-cruncher: Algorithmen | da als Wahl zwischen zwei Listen: die fünf für den Curve Optimizer (Voreinstellung) und die drei der Schnellsuche. Gestartet wie bei CoreCycler aus einer Einstellungsdatei (`LogicalCores`, 64 MiB je Thread), denn nur so läuft es auf dem einen Kern mit einem Thread |
 | Automatische Anpassung des Curve Optimizers bei Fehler | da, als Suche je Kern, **in beide Richtungen** (ein zu tiefer Wert wird wieder hinaufgesucht) |
-| Startwerte, Schrittweite, Wiederholung des Kerns nach Fehler | da: Schritt 1 bis 6 (vorausgewählt nach Gründlichkeit), Startwert wählbar (vorausgewählt nach Prozessor: −20 bei X3D, sonst −15), Sicherheitsabstand 1 bis 5 (zwei Schritte mehr für die Kerne, die der Prozessor bevorzugt); die Suche prüft jeden Wert |
+| Startwerte, Schrittweite, Wiederholung des Kerns nach Fehler | da: Schritt 1 bis 6 (vorausgewählt nach Gründlichkeit), Startwert wählbar (vorausgewählt nach Prozessor: −20 bei X3D, sonst −15), Sicherheitsabstand 1 bis 5 (zwei Schritte mehr für die besten Kerne — auf Dual-CCD-CPUs je CCD); die Suche prüft jeden Wert |
 | Weitermachen nach einem Absturz | da: Aufgabe bei der Anmeldung und ein Knopf; der Absturz wird dem Kern angelastet, den Windows nennt, sonst dem getesteten |
 | Protokolldatei | da (ein Protokoll je Tag, endet um 06:00) |
 | Andere Kerne während des Tests | **darüber hinaus:** in Suche und Prüfung stehen sie auf 0, damit ein Fehler nur vom getesteten Kern kommt; CoreCycler lässt sie auf ihren Werten |
 | Wiederherstellungspunkt vor der Automatik | da, höchstens einer am Tag, abschaltbar |
 | Pause zwischen den Kernen (`delayBetweenCores`) | da: im Reiter *Erweitert* und `--pause N` Sekunden Ruhe zwischen zwei Kernen, damit der nächste kühl startet |
-| y-cruncher: freie Liste der Tests, Speicher | da: `--yc-tests A,B,C` (die Namen von y-cruncher, geprüft) und `--yc-memory MB` je logischem Prozessor |
+| y-cruncher: freie Liste der Tests, Speicher | da: `--yc-tests A,B,C` (die Namen von y-cruncher, geprüft) und `--yc-memory MB` (16 bis 4096 MiB je logischem Prozessor), auch im `Plan` gespeichert und über Auto-Fortsetzung erhalten |
 | Ohne Fenster laufen lassen | da: `pbo auto` fährt die drei Phasen von Auto auf der Befehlszeile, eine nach der anderen, bis die Kampagne fertig ist |
 | Weitermachen nach einem Absturz **von allein** | da, auf Wunsch: `pbo autostart on --continue` (oder im Fenster, Feineinstellung, *Nach Absturz: Weitermachen*): bei der Anmeldung kommen die bewährten Werte zurück, das PboStudio-Fenster öffnet sich (keine Konsole), zählt herunter, bis Windows drei Minuten läuft (*Nicht weitermachen* oder `pbo resume --cancel` stoppt) und macht dann bis zum Ende der Kampagne weiter, höchstens dreimal hintereinander |
-| Eine Datei für Fehlermeldungen | `pbo report` schreibt `pbo-report.txt`: Fassung, Werte, Gedächtnis, Machine Checks, Start von Auto, Ende des Protokolls |
+| Eine Datei für Fehlermeldungen | `pbo report` schreibt `pbo-report.txt` (Webhook-Tokens und Benutzerpfade automatisch geschwärzt); `pbo diag --anon` gibt eine anonymisierte Hardware-Tabelle aus |
 | Prüfung auf neuere Fassung | da (`pbo update`, ersetzt nie von selbst) |
 
 ## Darüber hinaus

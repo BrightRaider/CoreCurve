@@ -19,7 +19,7 @@ zeigt, *was* ist; hier steht, *warum*.
 **Status:** *Vorgeschlagen* · *Angenommen* (noch nicht oder nicht ganz gebaut) · *Umgesetzt* · *Teilweise umgesetzt* ·
 *Abgelöst durch ADR-…*
 
-## Übersicht (Stand 2026-12-16)
+## Übersicht (Stand 2026-12-20)
 
 | ADR | Entscheidung | Status | Was fehlt |
 |---|---|---|---|
@@ -30,7 +30,7 @@ zeigt, *was* ist; hier steht, *warum*.
 | [0005](0005-smu-zugriff.md) | Prozessor direkt über den Treiber | Umgesetzt | Ergänzung zu Punkt 3 (Issue 11, Zen-4-Messwerte) gebaut, Zustimmung offen |
 | [0006](0006-prozesssteuerung.md) | Prozesssteuerung, immer zurücksetzen | Umgesetzt | |
 | [0007](0007-fehlererkennung.md) | Fehlererkennung | Umgesetzt | Hinweis an der Temperaturgrenze noch nicht veröffentlicht |
-| [0008](0008-persistenz-und-wiederaufnahme.md) | Dateien und Wiederaufnahme | Umgesetzt | `core_knowledge.json` ohne `schema_version` |
+| [0008](0008-persistenz-und-wiederaufnahme.md) | Dateien und Wiederaufnahme | Umgesetzt | `core_knowledge.json` und `co_saved.json` tragen `schema_version: 1`; Korruption wird gesichert |
 | [0009](0009-oberflaeche.md) | Oberfläche | Umgesetzt | |
 | [0010](0010-verteilung.md) | Eine EXE, geprüfte Module | Teilweise umgesetzt | Beschreibung in der Anmeldeaufgabe; Update zeigt nur an |
 | [0011](0011-texte-und-sprachen.md) | Texte und Sprachen | Umgesetzt | |

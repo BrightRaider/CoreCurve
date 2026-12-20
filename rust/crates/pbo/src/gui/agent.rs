@@ -14,7 +14,7 @@ use serde_json::{json, Map, Value};
 pub const AGENT_PIPE: &str = "agent";
 
 /// What a changing request is answered while the switch is off.
-pub const SWITCH_OFF: &str = "The agent switch in the PboStudio window is off, so the agent may read but not change or start anything. Only the person at the computer can turn it on: ask them to turn on the switch AGENT at the top right of the window.";
+pub const SWITCH_OFF: &str = "The agent switch in the CoreCurve window is off, so the agent may read but not change or start anything. Only the person at the computer can turn it on: ask them to turn on the switch AGENT at the top right of the window.";
 
 /// One question, and where its answer goes.
 pub(super) struct Request {
@@ -57,7 +57,7 @@ pub(super) struct Service {
 
 /// Opens the door, if this is the first window that does.
 pub(super) fn open(ctx: &egui::Context) -> Option<Service> {
-    let lock = os::RunLock::named("PboStudio_Agent")?;
+    let lock = os::RunLock::named("CoreCurve_Agent")?;
     let (tx, rx) = mpsc::channel();
     let door = Door {
         tx,
@@ -316,7 +316,7 @@ impl App {
             })),
             "memory_mts": self.platform.memory_now,
             "memory_rated_mts": self.platform.memory_rated,
-            "another_pbostudio_is_testing": self.elsewhere,
+            "another_corecurve_is_testing": self.elsewhere,
             "last_run_was_cut_off": self.interrupted,
         })
     }
@@ -337,7 +337,7 @@ impl App {
         }
         if self.elsewhere {
             return Err(
-                "another PboStudio is testing right now; wait for it, or stop it there".into(),
+                "another CoreCurve is testing right now; wait for it, or stop it there".into(),
             );
         }
         if self.setup_busy.is_some() || self.restore_busy.is_some() {

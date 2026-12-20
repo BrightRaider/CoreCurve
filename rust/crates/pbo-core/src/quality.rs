@@ -73,9 +73,58 @@ pub fn core_qualities(core_count: usize, cppc: Option<&[i32]>) -> Vec<Quality> {
     result
 }
 
+/// Per-CCD core quality ranking for dual-CCD processors (e.g. Ryzen 9 7950X3D / 9950X3D),
+/// where the V-Cache CCD and Frequency CCD each have their own preferred cores.
+pub fn core_qualities_per_ccd(core_ccds: &[u32], cppc: Option<&[i32]>) -> Vec<Quality> {
+    let mut result: Vec<Quality> = (0..core_ccds.len())
+        .map(|core| Quality {
+            core,
+            rank: Rank::Standard,
+            cppc: 0,
+        })
+        .collect();
+    let Some(cppc) = cppc else {
+        return result;
+    };
+    let mut by_ccd: std::collections::BTreeMap<u32, Vec<(usize, i32)>> =
+        std::collections::BTreeMap::new();
+    for (core, &ccd) in core_ccds.iter().enumerate() {
+        if let Some(&score) = cppc.get(core).filter(|v| **v > 0) {
+            result[core].cppc = score;
+            by_ccd.entry(ccd).or_default().push((core, score));
+        }
+    }
+    for mut cores in by_ccd.into_values() {
+        if cores.len() < 2 {
+            continue;
+        }
+        let mut distinct: Vec<i32> = cores.iter().map(|s| s.1).collect();
+        distinct.sort_unstable();
+        distinct.dedup();
+        if distinct.len() < 2 {
+            continue;
+        }
+        cores.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        result[cores[0].0].rank = Rank::GoldStar;
+        result[cores[1].0].rank = Rank::SilverStar;
+    }
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn per_ccd_ranking_marks_best_cores_on_both_ccds() {
+        let ccds = [0, 0, 0, 1, 1, 1];
+        let cppc = [220, 210, 200, 195, 185, 175];
+        let q = core_qualities_per_ccd(&ccds, Some(&cppc));
+        assert_eq!(q[0].rank, Rank::GoldStar);
+        assert_eq!(q[1].rank, Rank::SilverStar);
+        assert_eq!(q[3].rank, Rank::GoldStar);
+        assert_eq!(q[4].rank, Rank::SilverStar);
+    }
 
     #[test]
     fn no_readings_is_no_ranking() {

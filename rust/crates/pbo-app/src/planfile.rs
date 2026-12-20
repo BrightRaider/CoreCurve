@@ -32,7 +32,7 @@ impl Plan {
                 .unwrap_or_default()
         };
         let cores: Vec<String> = self.cores.iter().map(|c| c.to_string()).collect();
-        format!(
+        let mut out = format!(
             "# PboStudio plan. Nothing chosen for cores means all of them.\n\
              schema_version = {SCHEMA_VERSION}\n\
              cores = [{}]\n\
@@ -76,7 +76,16 @@ impl Plan {
             value("ycruncher"),
             value("isolate"),
             value("pause"),
-        )
+        );
+        if let Some(tests) = &self.yc_tests {
+            if !tests.is_empty() {
+                out.push_str(&format!("yc_tests = \"{}\"\n", tests.join(",")));
+            }
+        }
+        if let Some(mb) = self.yc_memory_mb {
+            out.push_str(&format!("yc_memory_mb = {mb}\n"));
+        }
+        out
     }
 
     /// A plan from the text of a plan file. Missing keys keep the recommendation.
@@ -198,5 +207,17 @@ mod tests {
     fn an_empty_core_list_is_all_cores() {
         assert!(Plan::from_toml("cores = []").unwrap().cores.is_empty());
         assert_eq!(Plan::from_toml("cores = [3, 1]").unwrap().cores, vec![3, 1]);
+    }
+
+    #[test]
+    fn custom_ycruncher_options_survive_toml_and_json() {
+        let mut p = Plan::recommended();
+        p.yc_tests = Some(vec!["N63".into(), "VT3".into()]);
+        p.yc_memory_mb = Some(128);
+        assert_eq!(Plan::from_toml(&p.to_toml()).unwrap(), p);
+        assert_eq!(Plan::from_json(&p.to_json()).unwrap(), p);
+        assert!(Plan::from_toml("yc_memory_mb = 8\n").is_err());
+        assert!(Plan::from_toml("yc_memory_mb = 8192\n").is_err());
+        assert!(Plan::from_toml("yc_tests = \"NOPE\"\n").is_err());
     }
 }

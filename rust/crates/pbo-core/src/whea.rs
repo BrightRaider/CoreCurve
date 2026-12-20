@@ -13,6 +13,13 @@ pub const PROVIDER: &str = "Microsoft-Windows-WHEA-Logger";
 pub const EVENT_FATAL: u32 = 18;
 /// The corrected machine check: the core got something wrong and the hardware fixed it.
 pub const EVENT_CORRECTED: u32 = 19;
+/// Additional WHEA memory / cache error IDs surfaced during Memory & Fabric validation.
+pub const EVENT_MEMORY: u32 = 46;
+pub const EVENT_CACHE: u32 = 47;
+
+pub fn is_memory_or_cache_event(id: u32) -> bool {
+    id == EVENT_MEMORY || id == EVENT_CACHE
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WheaEvent {
@@ -23,6 +30,8 @@ pub struct WheaEvent {
     pub warning: bool,
     /// The processor APIC id the event names, when it carries one.
     pub apic_id: Option<u32>,
+    /// Monotonic EventRecordID from Windows Event Log, when present.
+    pub record_id: Option<u64>,
 }
 
 /// The XPath that selects WHEA events, optionally only those after `since` (UTC, ISO 8601 as above) and optionally
@@ -46,6 +55,11 @@ pub fn xpath_for(provider: &str, since: Option<&str>, fatal_only: bool) -> Strin
 /// The provider and id of "the system has rebooted without cleanly shutting down first".
 pub const POWER_PROVIDER: &str = "Microsoft-Windows-Kernel-Power";
 pub const EVENT_UNEXPECTED_SHUTDOWN: u32 = 41;
+
+/// The XPath selecting WHEA events strictly newer than `record_id` (avoids same-timestamp gaps).
+pub fn xpath_since_record_id(provider: &str, record_id: u64) -> String {
+    format!("*[System[Provider[@Name='{provider}'] and EventRecordID>{record_id}]]")
+}
 
 /// The XPath for the unexpected shutdowns after `since`.
 pub fn xpath_unexpected_shutdowns(since: &str) -> String {
@@ -145,6 +159,8 @@ pub fn parse_events(xml: &str) -> Vec<WheaEvent> {
             continue;
         };
         let level = element(system, "Level").and_then(|(t, _)| number(t));
+        let record_id =
+            element(system, "EventRecordID").and_then(|(t, _)| t.trim().parse::<u64>().ok());
         let Some(time) = attribute(system, "TimeCreated", "SystemTime") else {
             continue;
         };
@@ -158,7 +174,10 @@ pub fn parse_events(xml: &str) -> Vec<WheaEvent> {
                 let named_apic = attribute(head, "Data", "Name")
                     .is_some_and(|n| n.to_ascii_lowercase().contains("apic"));
                 if named_apic {
-                    apic_id = number(value);
+                    // Self-closing or empty `<Data Name='ApicId'/>` must not wipe an earlier valid id.
+                    if let Some(id) = number(value) {
+                        apic_id = Some(id);
+                    }
                 }
                 d = after;
             }
@@ -169,6 +188,7 @@ pub fn parse_events(xml: &str) -> Vec<WheaEvent> {
             time,
             warning: level == Some(3),
             apic_id,
+            record_id,
         });
     }
     events
@@ -340,6 +360,7 @@ mod tests {
             time: String::new(),
             warning: true,
             apic_id: apic,
+            record_id: None,
         };
         assert_eq!(blame(&ev(19, Some(4)), Some(2), 2), Blame::TestedCore);
         assert_eq!(blame(&ev(19, Some(8)), Some(4), 2), Blame::OtherCore);
@@ -458,6 +479,7 @@ mod tests {
             time: time.to_string(),
             warning: false,
             apic_id: None,
+            record_id: None,
         };
         let crash = vec![ev(18, "2026-08-06T13:14:06Z")];
         let shutdowns = vec![

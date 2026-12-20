@@ -16,7 +16,7 @@ impl Plan {
     /// The plan as keys and values, in a fixed order.
     pub fn to_pairs(&self) -> Vec<(&'static str, String)> {
         let cores: Vec<String> = self.cores.iter().map(|c| c.to_string()).collect();
-        vec![
+        let mut pairs = vec![
             ("cores", cores.join(",")),
             (
                 "engine",
@@ -56,7 +56,16 @@ impl Plan {
             ("ycruncher", self.yc_set.id().to_string()),
             ("isolate", self.isolate.to_string()),
             ("pause", self.pause.to_string()),
-        ]
+        ];
+        if let Some(tests) = &self.yc_tests {
+            if !tests.is_empty() {
+                pairs.push(("yc_tests", tests.join(",")));
+            }
+        }
+        if let Some(mb) = self.yc_memory_mb {
+            pairs.push(("yc_memory_mb", mb.to_string()));
+        }
+        pairs
     }
 
     /// Sets one part of the plan from a key and a value. An unknown key or an unreadable value is an error and changes
@@ -153,12 +162,12 @@ impl Plan {
             }
             "order" => {
                 self.order = pbo_core::order::CoreOrder::from_id(value).ok_or_else(|| {
-                    format!("unknown core order '{value}' (sequential, alternate, random)")
+                    format!("unknown core order '{value}' (sequential, alternate, random, pairs)")
                 })?;
             }
             "transient" => {
                 self.transient = pbo_core::transient::Transient::from_text(value).ok_or_else(|| {
-                    format!("unknown transient '{value}' (off, bursts, periodic or periodic:EVERY:PAUSE)")
+                    format!("unknown transient '{value}' (off, bursts, game, periodic or periodic:EVERY:PAUSE)")
                 })?;
             }
             "rounds" => {
@@ -189,6 +198,31 @@ impl Plan {
                     "true" => true,
                     "false" => false,
                     _ => return Err("smt is true or false".into()),
+                }
+            }
+            "yc_tests" => {
+                if value.trim().is_empty() {
+                    self.yc_tests = None;
+                } else {
+                    let mut tags = Vec::new();
+                    for raw in value.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+                        let tag = pbo_core::engine::ycruncher_tag(raw)
+                            .ok_or_else(|| format!("unknown y-cruncher test tag '{raw}'"))?;
+                        tags.push(tag.to_string());
+                    }
+                    self.yc_tests = (!tags.is_empty()).then_some(tags);
+                }
+            }
+            "yc_memory_mb" => {
+                if value.trim().is_empty() || value.trim() == "0" {
+                    self.yc_memory_mb = None;
+                } else {
+                    let mb: u32 = value
+                        .parse()
+                        .ok()
+                        .filter(|n| (16..=4096).contains(n))
+                        .ok_or("yc_memory_mb takes MiB for each logical processor, 16 to 4096")?;
+                    self.yc_memory_mb = Some(mb);
                 }
             }
             _ => return Err(format!("unknown key '{key}'")),

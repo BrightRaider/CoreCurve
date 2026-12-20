@@ -57,48 +57,149 @@ pub(crate) fn log_tail(logs: &Path, lines: usize) -> String {
     )
 }
 
+/// Redacts Discord/webhook tokens and local Windows user profile paths before sharing `pbo-report.txt`.
+pub(crate) fn redact_text(text: &str) -> String {
+    let mut out = Vec::new();
+    let mut redact_next = false;
+    for line in text.lines() {
+        let mut clean = if redact_next {
+            redact_next = false;
+            "[redacted]".to_string()
+        } else {
+            line.to_string()
+        };
+        if clean.trim() == "--webhook" {
+            redact_next = true;
+        }
+        clean = redact_webhook_urls(&clean);
+        clean = redact_user_paths(&clean);
+        out.push(clean);
+    }
+    out.join("\n")
+}
+
+fn redact_window_json(text: &str) -> String {
+    if let Ok(mut doc) =
+        serde_json::from_str::<serde_json::Value>(text.trim_start_matches('\u{feff}'))
+    {
+        if let Some(obj) = doc.as_object_mut() {
+            if obj.get("webhook").is_some_and(|v| !v.is_null()) {
+                obj.insert(
+                    "webhook".into(),
+                    serde_json::Value::String("[redacted]".into()),
+                );
+            }
+        }
+        if let Ok(pretty) = serde_json::to_string_pretty(&doc) {
+            return redact_user_paths(&pretty);
+        }
+    }
+    redact_text(text)
+}
+
+fn redact_webhook_urls(line: &str) -> String {
+    let lower = line.to_ascii_lowercase();
+    for needle in ["/api/webhooks/", "/webhooks/"] {
+        if let Some(pos) = lower.find(needle) {
+            let prefix_end = pos + needle.len();
+            let rest = &line[prefix_end..];
+            let token_len = rest
+                .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | ',' | ')' | ']'))
+                .unwrap_or(rest.len());
+            return format!(
+                "{}[redacted]{}",
+                &line[..prefix_end],
+                &line[prefix_end + token_len..]
+            );
+        }
+    }
+    line.to_string()
+}
+
+fn redact_user_paths(line: &str) -> String {
+    let mut result = line.to_string();
+    let mut search_from = 0usize;
+    while search_from < result.len() {
+        let lower = result[search_from..].to_ascii_lowercase();
+        let Some(rel) = lower.find("\\users\\") else {
+            break;
+        };
+        let name_start = search_from + rel + "\\users\\".len();
+        let rest = &result[name_start..];
+        let name_len = rest
+            .find(['\\', '/', '"', '\'', ' ', '\t', ',', ')'])
+            .unwrap_or(rest.len());
+        if name_len == 0 {
+            search_from = name_start;
+            continue;
+        }
+        result.replace_range(name_start..name_start + name_len, "[user]");
+        search_from = name_start + "[user]".len();
+    }
+    result
+}
+
 pub fn run(_args: &[String]) -> i32 {
     let Ok(exe) = std::env::current_exe() else {
         eprintln!("cannot find this program");
         return 1;
     };
     let dir = crate::store::program_dir();
-    let runs = dir.join("runs");
+    let data_dir = crate::store::data_root();
+    let runs = data_dir.join("runs");
     let mut report = String::from(
-        "PboStudio report. Look through it before you attach it: it names your processor, BIOS version and what the program logged.\n",
+        "CoreCurve report. Look through it before you attach it: it names your processor, BIOS version and what the program logged (webhooks and user paths are redacted).\n",
     );
-    section(&mut report, "version", &run_self(&exe, &["version"]));
-    section(&mut report, "status", &run_self(&exe, &["status"]));
+    section(
+        &mut report,
+        "version",
+        &redact_text(&run_self(&exe, &["version"])),
+    );
+    section(
+        &mut report,
+        "status",
+        &redact_text(&run_self(&exe, &["status"])),
+    );
     section(
         &mut report,
         "what the program remembers",
-        &run_self(&exe, &["knowledge"]),
+        &redact_text(&run_self(&exe, &["knowledge"])),
     );
     section(
         &mut report,
         "machine checks Windows logged, 90 days",
-        &run_self(&exe, &["whea", "--days", "90"]),
+        &redact_text(&run_self(&exe, &["whea", "--days", "90"])),
     );
     for name in ["auto_last.txt", "auto_resume.txt", "window.json"] {
         if let Ok(text) = std::fs::read_to_string(runs.join(name)) {
-            section(&mut report, name, &text);
+            let body = if name == "window.json" {
+                redact_window_json(&text)
+            } else {
+                redact_text(&text)
+            };
+            section(&mut report, name, &body);
         }
     }
     section(
         &mut report,
         "the newest log (readings left out)",
-        &log_tail(&runs.join("logs"), 300),
+        &redact_text(&log_tail(&runs.join("logs"), 300)),
     );
-    if let Ok(diag) = std::fs::read_to_string(dir.join("pbo-diag.txt")) {
-        let head: Vec<&str> = diag.lines().take(250).collect();
-        section(
-            &mut report,
-            "pbo-diag.txt (the first 250 lines)",
-            &head.join("\n"),
-        );
+    let diag_path = [data_dir.join("pbo-diag.txt"), dir.join("pbo-diag.txt")]
+        .into_iter()
+        .find(|p| p.is_file());
+    if let Some(dp) = diag_path {
+        if let Ok(diag) = std::fs::read_to_string(dp) {
+            let head: Vec<&str> = diag.lines().take(250).collect();
+            section(
+                &mut report,
+                "pbo-diag.txt (the first 250 lines)",
+                &redact_text(&head.join("\n")),
+            );
+        }
     }
-    let path = dir.join("pbo-report.txt");
-    match std::fs::write(&path, report) {
+    let path = data_dir.join("pbo-report.txt");
+    match crate::store::atomic_write(&path, report.as_bytes()) {
         Ok(()) => {
             println!("Written: {}", path.display());
             0
@@ -113,6 +214,27 @@ pub fn run(_args: &[String]) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn redacts_webhooks_and_user_paths() {
+        let auto =
+            "--intensity\nfast\n--webhook\nhttps://example.invalid/hook/secret123\n--cores\n0,1";
+        let clean_auto = redact_text(auto);
+        assert!(clean_auto.contains("--webhook\n[redacted]"), "{clean_auto}");
+        assert!(!clean_auto.contains("secret123"), "{clean_auto}");
+
+        let win = r#"{"dark":true,"webhook":"https://discord.com/api/webhooks/123/TOKEN"}"#;
+        let clean_win = redact_window_json(win);
+        assert!(clean_win.contains("[redacted]"), "{clean_win}");
+        assert!(!clean_win.contains("TOKEN"), "{clean_win}");
+
+        let path_line = r"error in C:\Users\Alice\Desktop\pbo and C:\Users\Bob\runs\pbo.log";
+        let clean_path = redact_text(path_line);
+        assert_eq!(
+            clean_path,
+            r"error in C:\Users\[user]\Desktop\pbo and C:\Users\[user]\runs\pbo.log"
+        );
+    }
 
     #[test]
     fn the_tail_of_the_newest_log_leaves_the_readings_out() {

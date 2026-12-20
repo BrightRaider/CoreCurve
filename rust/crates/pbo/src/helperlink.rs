@@ -20,6 +20,7 @@ pub const WINDOW_PIPE: &str = "window";
 #[derive(Clone)]
 pub struct Link {
     pub pipe: String,
+    pub token: Option<String>,
 }
 
 /// What the helper says about the processor and the run.
@@ -55,6 +56,21 @@ impl Link {
     pub fn new(pipe: &str) -> Link {
         Link {
             pipe: pipe.to_string(),
+            token: None,
+        }
+    }
+
+    pub fn new_with_token(pipe: &str, token: Option<String>) -> Link {
+        Link {
+            pipe: pipe.to_string(),
+            token,
+        }
+    }
+
+    fn token_field(&self) -> String {
+        match &self.token {
+            Some(t) if !t.is_empty() => format!(",\"token\":\"{}\"", escape(t)),
+            _ => String::new(),
         }
     }
 
@@ -118,6 +134,7 @@ impl Link {
                 .split(',')
                 .map(|c| c.trim().parse::<f32>().ok())
                 .collect(),
+            core_requested_clocks: Vec::new(),
             core_volts: f("vcore").map(f64::from),
             core_vids: Vec::new(),
         })
@@ -125,6 +142,7 @@ impl Link {
 
     pub fn start(&self, plan: &Plan) -> Result<(), String> {
         let mut message = String::from("{\"type\":\"start\"");
+        message.push_str(&self.token_field());
         for (k, v) in plan.to_pairs() {
             message.push_str(&format!(",\"{k}\":\"{}\"", escape(&v)));
         }
@@ -134,13 +152,15 @@ impl Link {
 
     /// Asks the helper to put every core back to what it was proven to hold.
     pub fn resume(&self) -> bool {
-        self.call_flat("{\"type\":\"resume\"}").is_ok()
+        self.call_flat(&format!("{{\"type\":\"resume\"{}}}", self.token_field()))
+            .is_ok()
     }
 
     /// Writes one core's value through the helper and returns what the processor holds afterwards.
     pub fn set(&self, core: usize, value: i32) -> Result<i32, String> {
         let p = self.call_flat(&format!(
-            "{{\"type\":\"set\",\"core\":\"{core}\",\"value\":\"{value}\"}}"
+            "{{\"type\":\"set\",\"core\":\"{core}\",\"value\":\"{value}\"{}}}",
+            self.token_field()
         ))?;
         get(&p, "held")
             .and_then(|h| h.parse().ok())
@@ -148,25 +168,30 @@ impl Link {
     }
 
     pub fn stop(&self) {
-        let _ = self.call("{\"type\":\"stop\"}");
+        let _ = self.call(&format!("{{\"type\":\"stop\"{}}}", self.token_field()));
     }
 
     pub fn shutdown(&self) {
-        let _ = self.call("{\"type\":\"shutdown\"}");
+        let _ = self.call(&format!("{{\"type\":\"shutdown\"{}}}", self.token_field()));
     }
 
     fn events(&self) -> (Vec<String>, Option<i32>) {
         let Ok(answer) = self.call("{\"type\":\"events\"}") else {
             return (Vec::new(), None);
         };
-        let lines = parse_string_array(&answer, "lines");
-        // "finished":null or a number, after the array; the flat parser cannot read past the array, so look for it.
-        let finished = answer
-            .split("\"finished\":")
-            .nth(1)
-            .map(|rest| rest.trim_end_matches('}').trim())
-            .and_then(|v| v.parse::<i32>().ok());
-        (lines, finished)
+        if let Ok(doc) = serde_json::from_str::<serde_json::Value>(&answer) {
+            let lines = doc["lines"]
+                .as_array()
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|v| v.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let finished = doc["finished"].as_i64().map(|v| v as i32);
+            return (lines, finished);
+        }
+        (parse_string_array(&answer, "lines"), None)
     }
 
     /// Watches the helper's run and sends what it sees as events, until the run is over. Does not stop the run when it
@@ -180,6 +205,7 @@ impl Link {
         std::thread::spawn(move || {
             let mut last: Option<(u32, i32)> = None;
             let mut next_sample = Instant::now();
+            let mut status_errors = 0u32;
             loop {
                 if quit.load(std::sync::atomic::Ordering::SeqCst) {
                     return;
@@ -189,9 +215,19 @@ impl Link {
                 for l in lines {
                     let _ = tx.send(Event::Line(l));
                 }
-                let Ok(status) = link.status() else {
-                    let _ = tx.send(Event::Finished(1));
-                    return;
+                let status = match link.status() {
+                    Ok(s) => {
+                        status_errors = 0;
+                        s
+                    }
+                    Err(_) => {
+                        status_errors += 1;
+                        if status_errors >= 3 {
+                            let _ = tx.send(Event::Finished(1));
+                            return;
+                        }
+                        continue;
+                    }
                 };
                 if let (Some(core), Some(margin)) = (status.core, status.margin) {
                     if last != Some((core, margin)) {

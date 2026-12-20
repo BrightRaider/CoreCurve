@@ -136,25 +136,36 @@ impl Module {
     /// Calls a named function of the module. `input` and the result are 64-bit words, as the driver defines.
     /// The result holds as many words as the module returned, which can be fewer than `out_words`.
     pub fn execute(&self, name: &str, input: &[i64], out_words: usize) -> Result<Vec<i64>, Error> {
-        let mut request = vec![0u8; FN_NAME_LENGTH + input.len() * 8];
         let name_bytes = name.as_bytes();
-        let n = name_bytes.len().min(FN_NAME_LENGTH - 1);
-        request[..n].copy_from_slice(&name_bytes[..n]);
+        if name_bytes.len() >= FN_NAME_LENGTH {
+            return Err(Error::CallFailed(-2));
+        }
+        let in_bytes = input.len().checked_mul(8).ok_or(Error::CallFailed(-2))?;
+        let req_len = FN_NAME_LENGTH
+            .checked_add(in_bytes)
+            .ok_or(Error::CallFailed(-2))?;
+        let out_len = out_words.checked_mul(8).ok_or(Error::CallFailed(-2))?;
+        let req_len_u32 = u32::try_from(req_len).map_err(|_| Error::CallFailed(-2))?;
+        let out_len_u32 = u32::try_from(out_len).map_err(|_| Error::CallFailed(-2))?;
+
+        let mut request = vec![0u8; req_len];
+        request[..name_bytes.len()].copy_from_slice(name_bytes);
         for (i, word) in input.iter().enumerate() {
             request[FN_NAME_LENGTH + i * 8..FN_NAME_LENGTH + (i + 1) * 8]
                 .copy_from_slice(&word.to_le_bytes());
         }
 
-        let mut output = vec![0u8; out_words * 8];
+        let mut output = vec![0u8; out_len];
         let mut returned = 0u32;
+        // SAFETY: request and output lengths fit in u32 and remain live for the duration of DeviceIoControl.
         let ok = unsafe {
             DeviceIoControl(
                 self.handle,
                 DEVICE_TYPE | IOCTL_PIO_EXECUTE_FN,
                 request.as_ptr().cast(),
-                request.len() as u32,
+                req_len_u32,
                 output.as_mut_ptr().cast(),
-                output.len() as u32,
+                out_len_u32,
                 &mut returned,
                 std::ptr::null_mut(),
             )

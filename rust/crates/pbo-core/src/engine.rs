@@ -69,33 +69,31 @@ fn passed_fft(line: &str) -> Option<u32> {
 }
 
 pub fn classify_prime95(line: &str) -> Line {
+    if PRIME95_MARKERS.iter().any(|m| contains_ci(line, m)) {
+        return Line::Failure(line.trim().to_string());
+    }
     if contains_ci(line, "passed") {
         return match passed_fft(line) {
             Some(k) => Line::PassedFft(k),
             None => Line::Passed,
         };
     }
-    if PRIME95_MARKERS.iter().any(|m| contains_ci(line, m)) {
-        Line::Failure(line.trim().to_string())
-    } else {
-        Line::Other
-    }
+    Line::Other
 }
 
 pub fn classify_ycruncher(line: &str) -> Line {
-    if contains_ci(line, "passed") {
-        return Line::Passed;
-    }
     // The job object denies every processor outside the mask and y-cruncher announces each refusal. That is the
     // confinement working, not a fault.
     if contains_ci(line, "core affinity") {
         return Line::Other;
     }
     if YCRUNCHER_MARKERS.iter().any(|m| contains_ci(line, m)) {
-        Line::Failure(line.trim().to_string())
-    } else {
-        Line::Other
+        return Line::Failure(line.trim().to_string());
     }
+    if contains_ci(line, "passed") {
+        return Line::Passed;
+    }
+    Line::Other
 }
 
 /// Whether an engine that is gone never got going, rather than having been brought down by the core it ran on. Windows says so
@@ -517,6 +515,18 @@ mod tests {
             classify_ycruncher("Failed to set core affinity: access denied"),
             Line::Other
         );
+    }
+
+    #[test]
+    fn failure_markers_beat_passed_text_on_the_same_line() {
+        assert!(matches!(
+            classify_prime95("Previous passed; FATAL ERROR: Rounding was 0.5"),
+            Line::Failure(_)
+        ));
+        assert!(matches!(
+            classify_ycruncher("Test 1 passed, Test 2 FAILED: mismatch"),
+            Line::Failure(_)
+        ));
     }
 
     #[test]

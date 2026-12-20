@@ -116,15 +116,10 @@ impl App {
         } else {
             t(Key::StopAnyTime)
         };
-        // After a crash that Auto is carried on after: how long it takes, and the way to stop it.
+        // After a crash that Auto is carried on after: countdown with both actions cleanly inside one card.
         if self.pending_continue.is_some() {
             ui_.add_space(4.0);
             self.continue_strip(ui_);
-            ui_.add_space(8.0);
-            // Nothing else to choose meanwhile: Auto goes on the way it was started. One button goes on now.
-            if w::big_button(ui_, dark, t(Key::Continue), w::ButtonStyle::Accent, true).clicked() {
-                self.start_or_go_on_now();
-            }
             return;
         }
         // After a crash the strip that offers to put the values back comes first.
@@ -149,48 +144,60 @@ impl App {
                 w::section_label(ui_, dark, t(Key::IntensityTitle));
             }
             let gap = 8.0;
-            let tile_w = (ui_.available_width() - 2.0 * gap) / 3.0;
+            let tile_w = (ui_.available_width() - gap) / 2.0;
+            let tile_h = if tight { 46.0 } else { 62.0 };
             let mut pick = None;
-            ui_.horizontal(|ui_| {
-                ui_.spacing_mut().item_spacing.x = gap;
-                for (intensity, minutes) in &view.by_intensity {
-                    let (title, hint) = match intensity {
-                        Intensity::Fast => (t(Key::IntensityFast), t(Key::IntensityFastHint)),
-                        Intensity::Normal => (t(Key::IntensityNormal), t(Key::IntensityNormalHint)),
-                        Intensity::Thorough => {
-                            (t(Key::IntensityThorough), t(Key::IntensityThoroughHint))
-                        }
-                    };
-                    let on = *intensity == self.intensity;
-                    let r = w::tile(
-                        ui_,
-                        dark,
-                        on,
-                        egui::Vec2::new(tile_w, if tight { 50.0 } else { 80.0 }),
-                        |ui_| {
-                            ui_.label(egui::RichText::new(title).strong().color(if on {
-                                p.accent
-                            } else {
-                                p.text
-                            }));
-                            ui_.label(
-                                egui::RichText::new(text::span_short(*minutes))
-                                    .monospace()
-                                    .size(13.0)
-                                    .color(if on { p.text } else { p.muted }),
-                            );
+            for row in view.by_intensity.chunks(2) {
+                ui_.horizontal(|ui_| {
+                    ui_.spacing_mut().item_spacing.x = gap;
+                    for (intensity, minutes) in row {
+                        let (title, hint) = match intensity {
+                            Intensity::Express => {
+                                (t(Key::IntensityExpress), t(Key::IntensityExpressHint))
+                            }
+                            Intensity::Fast => (t(Key::IntensityFast), t(Key::IntensityFastHint)),
+                            Intensity::Normal => {
+                                (t(Key::IntensityNormal), t(Key::IntensityNormalHint))
+                            }
+                            Intensity::Thorough => {
+                                (t(Key::IntensityThorough), t(Key::IntensityThoroughHint))
+                            }
+                        };
+                        let on = *intensity == self.intensity;
+                        let r = w::tile(ui_, dark, on, egui::Vec2::new(tile_w, tile_h), |ui_| {
+                            ui_.horizontal(|ui_| {
+                                ui_.label(egui::RichText::new(title).strong().color(if on {
+                                    p.accent
+                                } else {
+                                    p.text
+                                }));
+                                ui_.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui_| {
+                                        ui_.label(
+                                            egui::RichText::new(text::span_short(*minutes))
+                                                .monospace()
+                                                .size(13.0)
+                                                .color(if on { p.text } else { p.muted }),
+                                        );
+                                    },
+                                );
+                            });
                             if !tight {
                                 paragraph(ui_, hint, ui::TEXT_SMALL - 1.0, p.muted);
                             }
-                        },
-                    );
-                    if r.clicked() {
-                        pick = Some(*intensity);
+                        });
+                        if r.clicked() {
+                            pick = Some(*intensity);
+                        }
                     }
-                }
-            });
+                });
+            }
             if let Some(i) = pick {
                 self.intensity = i;
+            }
+            if self.intensity == Intensity::Express && !compact {
+                paragraph(ui_, t(Key::ExpressNotice), ui::TEXT_SMALL - 1.0, p.accent);
             }
 
             // Step, safety and start are chosen beforehand and out of sight: Auto starts as it stands. Whoever wants to play
@@ -611,7 +618,7 @@ impl App {
                 .any(|word| l.contains(word))
             };
             let line = self.log.iter().rev().find(went_wrong);
-            if let Some(line) = line.or(self.log.last()) {
+            if let Some(line) = line {
                 ui_.add(
                     egui::Label::new(
                         egui::RichText::new(line.as_str())
@@ -621,10 +628,25 @@ impl App {
                     .wrap()
                     .selectable(true),
                 );
+            } else {
+                paragraph(ui_, t(Key::AutoEndedEarlyHint), ui::TEXT_SMALL, p.muted);
             }
         }
         if let Some(note) = text::throttled(lang, &self.throttled) {
             paragraph(ui_, &note, ui::TEXT_SMALL, p.accent);
+        }
+        if let Some(summary) = pbo_core::stretch::summarize(&self.benchmarks) {
+            let color = if summary.stretching_cores.is_empty() {
+                p.ok
+            } else {
+                p.accent
+            };
+            paragraph(
+                ui_,
+                &text::throughput_summary(lang, &summary),
+                ui::TEXT_SMALL,
+                color,
+            );
         }
         ui_.add_space(6.0);
         let surface = ui::Surface {
@@ -644,7 +666,14 @@ impl App {
         let mut done = false;
         let mut go_on = false;
         let mut page = false;
-        if w::big_button(ui_, dark, t(Key::Dismiss), w::ButtonStyle::Accent, true).clicked() {
+        let primary_bios = !bad && matches!(self.state, State::Finished);
+        if primary_bios {
+            if w::big_button(ui_, dark, t(Key::EnterInBios), w::ButtonStyle::Accent, true).clicked()
+            {
+                self.show_bios = true;
+            }
+        } else if w::big_button(ui_, dark, t(Key::Dismiss), w::ButtonStyle::Accent, true).clicked()
+        {
             done = true;
         }
         // What can be done with the values, two to a row. They are gone after a restart unless the UEFI has them or they are set at
@@ -653,7 +682,11 @@ impl App {
         if proven {
             choices.push((Key::GoOnProving, t(Key::GoOnProvingTip)));
         }
-        choices.push((Key::EnterInBios, t(Key::EnterInBiosHint)));
+        if primary_bios {
+            choices.push((Key::Dismiss, t(Key::EnterInBiosHint)));
+        } else {
+            choices.push((Key::EnterInBios, t(Key::EnterInBiosHint)));
+        }
         choices.push((Key::SaveAsLogonProfile, t(Key::EnterInBiosHint)));
         choices.push((Key::SavePage, t(Key::SavePageTip)));
         let gap = 8.0;
@@ -670,6 +703,7 @@ impl App {
                             Key::GoOnProving => go_on = true,
                             Key::EnterInBios => self.show_bios = true,
                             Key::SaveAsLogonProfile => keep = true,
+                            Key::Dismiss => done = true,
                             _ => page = true,
                         }
                     }
@@ -687,7 +721,12 @@ impl App {
         if keep {
             self.set_every_start(true);
         }
-        paragraph(ui_, t(Key::EnterInBiosHint), ui::TEXT_SMALL - 1.0, p.muted);
+        let next_hint = if primary_bios {
+            Key::NextStepHint
+        } else {
+            Key::EnterInBiosHint
+        };
+        paragraph(ui_, t(next_hint), ui::TEXT_SMALL - 1.0, p.muted);
         if done {
             self.dismiss_result();
         }
@@ -1268,14 +1307,16 @@ impl App {
                 }
             });
         });
-        // The command line itself only where there is room for it and the button below: at the smallest window the button
-        // comes first (the plan file buttons above still save it).
-        if ui_.available_height() > 110.0 {
-            let mut command = self.plan.command_line();
+        // Show the command-line preview whenever there is room above the Run button (compact 1-row fallback on short screens).
+        let avail = ui_.available_height();
+        if avail > 82.0 {
+            let command = self.plan.command_line();
+            let mut shown = command.as_str();
+            let rows = if avail > 125.0 { 2 } else { 1 };
             ui_.add(
-                egui::TextEdit::multiline(&mut command)
+                egui::TextEdit::multiline(&mut shown)
                     .font(egui::TextStyle::Monospace)
-                    .desired_rows(2)
+                    .desired_rows(rows)
                     .desired_width(f32::INFINITY),
             );
         }

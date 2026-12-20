@@ -1,8 +1,8 @@
-# PboStudio in Rust
+# CoreCurve (formerly PboStudio) in Rust
 
-The rebuild of PboStudio. Plan, decisions and stage results are in [`docs/rust`](../docs/rust/README.md), the guides for
+The Rust release of CoreCurve (`corecurve.exe`, fresh cut `1.0.0`). Plan, decisions and stage results are in [`docs/rust`](../docs/rust/README.md), the guides for
 users are [in English](../docs/rust/guide.md) and [in German](../docs/rust/anleitung.md).
-`pbo.exe` is one file with two faces: started without arguments it opens the window, with a command it is a command line
+`corecurve.exe` is one file with two faces: started without arguments it opens the window, with a command it is a command line
 program. Both run the same code.
 
 ```
@@ -17,20 +17,20 @@ Run as administrator: the processor registers are only reachable that way.
 | Command | What it does |
 |---|---|
 | `pbo` | the window (it asks for administrator rights once at start and carries on as that copy; declined, it opens without them and offers a helper; `PBO_NO_ELEVATE` skips the question): the cores with a stepper and a depth bar each, Auto with three levels of thoroughness (the worst-case time is shown before the start), ready-made test lists, and a plan builder |
-| `pbo diag [--raw]` | reads what this machine reports and writes `pbo-diag.txt` next to the program. Read-only. `--raw` adds the whole power monitoring table, which helps most on a Zen 4 or Zen 5 part. |
-| `pbo status` | the Curve Optimizer value of every core and the live readings |
-| `pbo selftest [--step]` | writes each core's own value back and reads it (changes nothing); `--step` also moves each core one step toward zero and puts it back |
-| `pbo run` | tests the cores at the values they hold; changes nothing on the processor |
-| `pbo tune` | searches each core's value, always through the checked write path; puts values back if cancelled |
-| `pbo auto [--intensity fast|normal|thorough] [--keep-proving] [--shutdown] [--webhook URL]` | the window's Auto without a window: the three phases one after the other (what to run comes from the same campaign), until it is done, has nothing new to find, or needs the driver or a test program. It writes down how it was started, so that `pbo resume --continue` can carry it on after a crash |
+| `corecurve diag [--raw] [--anon]` | reads what this machine reports and writes `pbo-diag.txt` (or anonymized Markdown with `--anon`) next to the program (or `%ProgramData%\CoreCurve` when installed under protected folders). Read-only. `--raw` adds the whole power monitoring table, which helps most on a Zen 4 or Zen 5 part. |
+| `corecurve status` | the Curve Optimizer value of every core and the live readings |
+| `corecurve selftest [--step]` | writes each core's own value back and reads it (changes nothing); `--step` also moves each core one step toward zero and puts it back |
+| `corecurve run` | tests the cores at the values they hold; changes nothing on the processor |
+| `corecurve tune` | searches each core's value (with idle/wake-up check and before/after throughput clock-stretching measurement), always through the checked write path; puts values back if cancelled |
+| `corecurve auto [--intensity express|fast|normal|thorough] [--keep-proving] [--shutdown] [--webhook URL]` | the window's Auto without a window: the three phases one after the other (what to run comes from the same campaign), until it is done, has nothing new to find, or needs the driver or a test program. It writes down how it was started, so that `corecurve resume --continue` can carry it on after a crash |
 | `pbo set CORE VALUE` | one value, written and read back |
 | `pbo plan new\|show\|command\|run FILE` | the plan as a readable file (a small subset of TOML) that the window, the command line and the helper all use |
-| `pbo helper [--pipe NAME]`, `pbo helper-call NAME MESSAGE` | the part with the rights, served over a pipe to a window or module without them; one message, one answer |
+| `pbo helper [--pipe NAME] [--token TOKEN \| --allow-control]`, `pbo helper-call NAME MESSAGE` | the part with the rights, served over a pipe to a window or module without them; **read-only by default** unless given `--token` (the window creates one per session) or `--allow-control`; one message, one answer |
 | `pbo hash FILE...`, `pbo verify FILE SHA256`, `pbo version` | SHA-256 of files and of this program; there is no code signature, so the checksum is how a release is told from a copy |
 | `pbo setup status\|prime95\|ycruncher\|all` | puts the test programs into `engines` next to the program: https from the vendor's own domain only, and the archive must have the SHA-256 this version was made with (`--from ARCHIVE` installs offline, `--accept-unverified` is your explicit choice) |
-| `pbo update [--beta]` | says whether a newer release exists (stable, or beta too); it only looks, and never replaces the program ; the releases of this program are the ones tagged `rust-v...`, the C# program has its own |
-| `pbo setup pawnio` | starts the PawnIO driver installer (Windows asks for permission) after the same checks as the test programs: SHA-256 of this version's installer, a fresh private folder for a download, nothing started that does not match |
-| `pbo estimate [--cores ..] [--intensity fast\|normal\|thorough]` | how long the campaign still has to run at that thoroughness (balanced by default), phase by phase, calculated from what each core holds and may reach |
+| `corecurve update [--beta]` | says whether a newer release exists (stable, or beta too); it only looks, and never replaces the program ; the releases of this program are the ones tagged `corecurve-v...`, legacy `rust-v...` and C# releases are ignored |
+| `corecurve setup pawnio` | starts the PawnIO driver installer (Windows asks for permission) after the same checks as the test programs: SHA-256 of this version's installer, a fresh private folder for a download, nothing started that does not match |
+| `corecurve estimate [--cores ..] [--intensity express\|fast\|normal\|thorough]` | how long the campaign still has to run at that thoroughness (balanced by default), phase by phase, calculated from what each core holds and may reach |
 | `pbo ready [--hours N]` | "Ready for the night?": the logon task, automatic sign-in, the sleep timer, free disk space, temperature headroom; changes nothing, says what is missing |
 | `pbo save`, `pbo apply` | keep the current values as the logon profile; write that profile |
 | `pbo resume` | after a crash: put every core back to what it was proven to hold ; `--continue` also carries `pbo auto` on after a countdown (`--wait N`, a minute by default, stopped by `pbo resume --cancel`), at most three times in a row |
@@ -111,6 +111,6 @@ yours.
 cargo build --release
 ```
 
-gives `target\release\pbo.exe`, one file. Run `release-check.ps1` first; what else has to be done before a release is in
-[ADR-0016](../docs/rust/adr/0016-wann-etwas-fertig-ist.md). Publish it with its checksum (`pbo hash pbo.exe` writes the line `sha256sum` checks) and say in the release notes
-that it is not code-signed, so the checksum is how a copy is told from the release. The version is in `Cargo.toml` (`1.2.0` is the first release); `pbo version` prints it with the checksum of the running file. The tag of a release of this program starts with `rust-` (`rust-v1.2.0`); one with `-beta` in it is a pre-release, which is what `pbo update --beta` looks for.
+gives `target\release\corecurve.exe`, one file. Run `release-check.ps1` first; what else has to be done before a release is in
+[ADR-0016](../docs/rust/adr/0016-wann-etwas-fertig-ist.md). Publish it with its checksum (`corecurve hash corecurve.exe` writes the line `sha256sum` checks) and say in the release notes
+that it is not code-signed, so the checksum is how a copy is told from the release. The version is in `Cargo.toml` (fresh cut `1.0.0` as CoreCurve); `corecurve version` prints it with the checksum of the running file. The tag of a release of this program starts with `corecurve-` (`corecurve-v1.0.0`); one with `-beta` in it is a pre-release, which is what `corecurve update --beta` looks for.

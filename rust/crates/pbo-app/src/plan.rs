@@ -169,6 +169,10 @@ pub struct Plan {
     pub notify: bool,
     /// Which algorithms y-cruncher runs.
     pub yc_set: pbo_core::engine::YcSet,
+    /// Optional custom y-cruncher algorithm tags (overrides `yc_set`).
+    pub yc_tests: Option<Vec<String>>,
+    /// Optional custom y-cruncher memory per logical processor in MiB (None = 64 MiB).
+    pub yc_memory_mb: Option<u32>,
     /// The other cores at 0 while one is tested, so that an error can only be that core's own.
     pub isolate: bool,
     /// Seconds of rest between two cores, for them to cool down.
@@ -195,6 +199,8 @@ impl Plan {
             on_error: pbo_core::onerror::OnError::default(),
             notify: true,
             yc_set: pbo_core::engine::YcSet::default(),
+            yc_tests: None,
+            yc_memory_mb: None,
             isolate: true,
             pause: 0,
         }
@@ -210,6 +216,17 @@ impl Plan {
         intensity: pbo_core::auto::Intensity,
         proof_round: u32,
     ) -> Option<Plan> {
+        Plan::campaign_step_with_avx512(step, base, intensity, proof_round, false)
+    }
+
+    /// Same as [`Plan::campaign_step`], appending an AVX-512 proof leg on CPUs that support AVX-512F.
+    pub fn campaign_step_with_avx512(
+        step: &pbo_core::campaign::NextStep,
+        base: &Plan,
+        intensity: pbo_core::auto::Intensity,
+        proof_round: u32,
+        avx512: bool,
+    ) -> Option<Plan> {
         let profile = pbo_core::profiles::by_id(step.profile.name())?;
         let mut plan = Plan::from_profile(&profile, base);
         plan.seconds_per_test = intensity.minutes(step.stage.phase_number().max(1)) * 60;
@@ -218,7 +235,7 @@ impl Plan {
         let proof = step.stage == pbo_core::campaign::Stage::Confirm;
         plan.isolate = !proof;
         if proof {
-            plan.take_loads(&pbo_core::proof::loads(proof_round));
+            plan.take_loads(&pbo_core::proof::loads_with_avx512(proof_round, avx512));
         }
         if !step.cores.is_empty() {
             plan.cores = step.cores.iter().map(|c| *c as usize).collect();
@@ -281,6 +298,8 @@ impl Plan {
             on_error: keep.on_error,
             notify: keep.notify,
             yc_set: keep.yc_set,
+            yc_tests: keep.yc_tests.clone(),
+            yc_memory_mb: keep.yc_memory_mb,
             isolate: false,
             pause: keep.pause,
         }
@@ -318,6 +337,8 @@ impl Plan {
             self.on_error != r.on_error,
             self.notify != r.notify,
             self.yc_set != r.yc_set,
+            self.yc_tests != r.yc_tests,
+            self.yc_memory_mb != r.yc_memory_mb,
             self.isolate != (self.search != Search::Off),
             self.pause != r.pause,
         ]
@@ -378,6 +399,14 @@ impl Plan {
         }
         if self.yc_set != pbo_core::engine::YcSet::default() {
             parts.push(format!("--yc-set {}", self.yc_set.id()));
+        }
+        if let Some(tests) = &self.yc_tests {
+            if !tests.is_empty() {
+                parts.push(format!("--yc-tests {}", tests.join(",")));
+            }
+        }
+        if let Some(mb) = self.yc_memory_mb {
+            parts.push(format!("--yc-memory {mb}"));
         }
         match self.search {
             Search::Fine => parts.push("--fine".into()),
@@ -855,5 +884,24 @@ mod tests {
             (proof(0).fft, proof(0).then.clone()),
             (proof(1).fft, proof(1).then.clone())
         );
+        let proof_avx512 =
+            Plan::campaign_step_with_avx512(&confirm, &base, Intensity::Fast, 0, true).unwrap();
+        assert_eq!(proof_avx512.then.len() + 1, proof(0).then.len() + 2);
+        assert!(proof_avx512
+            .then
+            .iter()
+            .any(|s| s.mode == Prime95Mode::Avx512));
+    }
+
+    #[test]
+    fn custom_ycruncher_settings_are_kept_counted_and_printed() {
+        let mut p = Plan::recommended();
+        assert_eq!(p.adjusted_parts(), 0);
+        p.yc_tests = Some(vec!["N63".into(), "VT3".into()]);
+        p.yc_memory_mb = Some(128);
+        assert_eq!(p.adjusted_parts(), 2);
+        let cmd = p.command_line();
+        assert!(cmd.contains("--yc-tests N63,VT3"), "{cmd}");
+        assert!(cmd.contains("--yc-memory 128"), "{cmd}");
     }
 }

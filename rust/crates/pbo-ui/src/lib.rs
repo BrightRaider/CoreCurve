@@ -104,13 +104,20 @@ pub fn palette(dark: bool) -> Palette {
     }
 }
 
-/// Loads Segoe UI from Windows when it is there; nothing is embedded. The default fonts stay as the fallback.
+/// Loads Segoe UI from Windows when it is there; nothing is embedded. Cached once so theme switches do not re-read disk.
 fn install_fonts(ctx: &egui::Context) {
+    static FONT_BYTES: std::sync::OnceLock<Option<Vec<u8>>> = std::sync::OnceLock::new();
+    let bytes = FONT_BYTES.get_or_init(|| {
+        let windir = std::env::var_os("WINDIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from(r"C:\Windows"));
+        std::fs::read(windir.join("Fonts").join("segoeui.ttf")).ok()
+    });
     let mut fonts = FontDefinitions::default();
-    if let Ok(bytes) = std::fs::read(r"C:\Windows\Fonts\segoeui.ttf") {
+    if let Some(bytes) = bytes {
         fonts
             .font_data
-            .insert("segoe".into(), FontData::from_owned(bytes));
+            .insert("segoe".into(), FontData::from_owned(bytes.clone()));
         fonts
             .families
             .entry(FontFamily::Proportional)

@@ -60,69 +60,48 @@ const PAWNIO_HOSTS: &[&str] = &["github.com"];
 /// installer next to the program (`drivers\PawnIO_setup.exe`) is checked like a downloaded one, because the folder it sits
 /// in is as writable as the program itself; a download goes into a fresh folder with a name nobody can know in advance; and
 /// nothing is started whose SHA-256 is not the one this version was made with.
+fn unique_temp_dir(prefix: &str) -> Result<PathBuf, String> {
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("{prefix}-{}-{nanos}-{seq}", std::process::id()));
+    // `create_dir` fails if the folder already exists, blocking pre-planted temp paths.
+    std::fs::create_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    Ok(dir)
+}
+
+struct TempDirGuard(PathBuf);
+impl Drop for TempDirGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 fn install_pawnio(from: Option<&Path>) -> Result<(), String> {
     let bundled = crate::store::program_dir()
         .join("drivers")
         .join("PawnIO_setup.exe");
-    let (installer, private): (PathBuf, Option<PathBuf>) = match from {
-        Some(path) => (path.to_path_buf(), None),
-        None if bundled.is_file()
-            && sha256_file(&bundled)
-                .is_ok_and(|h| h.eq_ignore_ascii_case(download::PAWNIO_INSTALLER_SHA256)) =>
-        {
-            println!("Using the bundled installer (the checksum matches).");
-            (bundled, None)
+    let private = TempDirGuard(unique_temp_dir("pbo-pawnio")?);
+    let installer = private.0.join("PawnIO_setup.exe");
+    match from {
+        Some(path) => {
+            // Copy into the private directory first so hashing and execution operate on the same private file (no TOCTOU).
+            std::fs::copy(path, &installer).map_err(|e| format!("{}: {e}", path.display()))?;
+        }
+        None if bundled.is_file() => {
+            std::fs::copy(&bundled, &installer)
+                .map_err(|e| format!("{}: {e}", bundled.display()))?;
+            println!("Using a private copy of the bundled installer.");
         }
         None => {
-            if !download::is_allowed(PAWNIO_URL, PAWNIO_HOSTS) {
-                return Err("the address is not on the vendor's domain: not fetched".into());
-            }
-            let nanos = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_nanos());
-            let dir =
-                std::env::temp_dir().join(format!("pbo-pawnio-{}-{nanos}", std::process::id()));
-            // `create_dir` fails if the folder exists: nothing planted in advance is used.
-            std::fs::create_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-            let target = dir.join("PawnIO_setup.exe");
-            let got = quiet(
-                "curl.exe",
-                &[
-                    "--location",
-                    "--fail",
-                    "--silent",
-                    "--show-error",
-                    "--proto",
-                    "=https",
-                    "--proto-redir",
-                    "=https",
-                    "--tlsv1.2",
-                    "--max-time",
-                    "600",
-                    "--output",
-                    &target.display().to_string(),
-                    PAWNIO_URL,
-                ],
-            );
-            match got {
-                Some(o) if o.success => (target, Some(dir)),
-                Some(o) => {
-                    let _ = std::fs::remove_dir_all(&dir);
-                    return Err(format!("download failed: {}", o.stderr_text().trim()));
-                }
-                None => {
-                    let _ = std::fs::remove_dir_all(&dir);
-                    return Err("curl.exe could not be started".into());
-                }
-            }
+            fetch_allowed(PAWNIO_URL, PAWNIO_HOSTS, &installer, "600")?;
         }
-    };
+    }
 
     let hash = sha256_file(&installer).map_err(|e| format!("{}: {e}", installer.display()))?;
     if !hash.eq_ignore_ascii_case(download::PAWNIO_INSTALLER_SHA256) {
-        if let Some(dir) = private {
-            let _ = std::fs::remove_dir_all(dir);
-        }
         return Err(format!(
             "the installer has SHA-256 {hash}, this version of pbo was made with {}. It is not started.",
             download::PAWNIO_INSTALLER_SHA256
@@ -140,7 +119,7 @@ fn engines_dir(args: &[String]) -> PathBuf {
     args.windows(2)
         .find(|w| w[0] == "--engines-dir")
         .map(|w| PathBuf::from(&w[1]))
-        .unwrap_or_else(|| crate::store::program_dir().join("engines"))
+        .unwrap_or_else(|| crate::store::data_root().join("engines"))
 }
 
 fn installed(engine: &Engine, root: &Path) -> bool {
@@ -162,36 +141,72 @@ fn quiet(program: &str, args: &[&str]) -> Option<pbo_os::system::Output> {
     pbo_os::system::run(program, args, std::time::Duration::from_secs(1200))
 }
 
-/// Fetches one of the engine's addresses into `target`. Only https, only the vendor's domain, redirects included.
-fn fetch(engine: &Engine, target: &Path) -> Result<(), String> {
-    let mut last = String::from("no address worked");
-    for url in engine.urls {
-        if !download::is_allowed(url, engine.vendor_hosts) {
-            return Err(format!("{url} is not on the vendor's domain: not fetched"));
+/// Fetches `url` into `target`, validating HTTPS and the vendor allowlist on every redirect hop.
+fn fetch_allowed(
+    url: &str,
+    allowed_hosts: &[&str],
+    target: &Path,
+    max_time: &str,
+) -> Result<(), String> {
+    let mut current = url.to_string();
+    for _hop in 0..=5 {
+        if !download::is_allowed(&current, allowed_hosts) {
+            return Err(format!(
+                "{current} is not on the vendor's domain: not fetched"
+            ));
         }
         let out = quiet(
             "curl.exe",
             &[
-                "--location",
-                "--fail",
+                "--max-redirs",
+                "0",
                 "--silent",
                 "--show-error",
                 "--proto",
                 "=https",
-                "--proto-redir",
-                "=https",
                 "--tlsv1.2",
                 "--max-time",
-                "900",
+                max_time,
                 "--output",
                 &target.display().to_string(),
-                url,
+                "--write-out",
+                "%{http_code}\t%{redirect_url}",
+                "--",
+                &current,
             ],
         );
-        match out {
-            Some(o) if o.success => return Ok(()),
-            Some(o) => last = format!("{url}: {}", o.stderr_text().trim()),
-            None => last = "curl.exe could not be started".into(),
+        let Some(o) = out else {
+            return Err("curl.exe could not be started".into());
+        };
+        if !o.success {
+            return Err(format!("{current}: {}", o.stderr_text().trim()));
+        }
+        let meta = o.stdout_text();
+        let (code_str, redir) = meta.trim().split_once('\t').unwrap_or((meta.trim(), ""));
+        let code: u16 = code_str.parse().unwrap_or(0);
+        if matches!(code, 301 | 302 | 303 | 307 | 308) {
+            let next = redir.trim();
+            if next.is_empty() {
+                return Err(format!("{current}: redirect without Location header"));
+            }
+            current = next.to_string();
+            continue;
+        }
+        if (200..300).contains(&code) {
+            return Ok(());
+        }
+        return Err(format!("{current}: HTTP {code}"));
+    }
+    Err(format!("{url}: too many redirects"))
+}
+
+/// Fetches one of the engine's addresses into `target`. Only https, only the vendor's domain, redirects included.
+fn fetch(engine: &Engine, target: &Path) -> Result<(), String> {
+    let mut last = String::from("no address worked");
+    for url in engine.urls {
+        match fetch_allowed(url, engine.vendor_hosts, target, "900") {
+            Ok(()) => return Ok(()),
+            Err(e) => last = e,
         }
     }
     Err(last)
@@ -203,13 +218,8 @@ fn install(
     local: Option<&Path>,
     accept_unverified: bool,
 ) -> Result<(), String> {
-    let work =
-        std::env::temp_dir().join(format!("pbo-setup-{}-{}", engine.name, std::process::id()));
-    std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
-    let archive = work.join(format!("{}.zip", engine.name));
-    let cleanup = |w: &Path| {
-        let _ = std::fs::remove_dir_all(w);
-    };
+    let work = TempDirGuard(unique_temp_dir(&format!("pbo-setup-{}", engine.name))?);
+    let archive = work.0.join(format!("{}.zip", engine.name));
 
     let got = match local {
         Some(path) => std::fs::copy(path, &archive)
@@ -217,10 +227,7 @@ fn install(
             .map_err(|e| format!("{}: {e}", path.display())),
         None => fetch(engine, &archive),
     };
-    if let Err(e) = got {
-        cleanup(&work);
-        return Err(e);
-    }
+    got?;
 
     let hash = sha256_file(&archive).map_err(|e| e.to_string())?;
     if !hash.eq_ignore_ascii_case(engine.sha256) {
@@ -229,7 +236,6 @@ fn install(
             engine.name, engine.sha256
         );
         if !accept_unverified {
-            cleanup(&work);
             return Err(format!(
                 "{message}. Not installed. The vendor may have published a newer build; if you want it anyway, run again with --accept-unverified."
             ));
@@ -249,7 +255,7 @@ fn install(
             &target.display().to_string(),
         ],
     );
-    cleanup(&work);
+    drop(work);
     match unpacked {
         Some(o) if o.success => {}
         Some(o) => {

@@ -1,15 +1,17 @@
-# PboStudio
+# CoreCurve
+
+*(formerly PboStudio)*
 
 **Finds the best Curve Optimizer value for every core of your AMD Ryzen processor, and proves that it holds.**
 
-Press Start. PboStudio loads one core after the other with Prime95 and y-cruncher, lowers its voltage curve step by step until it
-gives, settles on what held, and tests the result under five kinds of load. No restart for every attempt, no list of numbers on paper.
+Press Start. CoreCurve loads one core after the other with Prime95 and y-cruncher, lowers its voltage curve step by step until it
+gives, checks idle/wake-up stability and real throughput (to catch Zen 4/5 clock stretching), settles on what held, and tests the result under five kinds of load (six on AVX-512F CPUs). No restart for every attempt, no list of numbers on paper.
 
-One file, `pbo.exe`, about 6 MB. Nothing to install except the driver it talks to the processor with.
+One file, `corecurve.exe`, about 6 MB. Nothing to install except the driver it talks to the processor with.
 
 ## Download
 
-Get `pbo.exe` from the [latest release](../../releases/latest), put it into a folder of its own and open it. It asks for administrator
+Get `corecurve.exe` from the [latest release](../../releases/latest), put it into a folder of its own and open it. It asks for administrator
 rights, because the processor can only be reached with them. What is missing (the PawnIO driver, Prime95, y-cruncher) it fetches from
 the vendors at the press of a button and checks it against a checksum.
 
@@ -27,8 +29,8 @@ Then: **[Guide](docs/rust/guide.md)** · [Anleitung auf Deutsch](docs/rust/anlei
 - **Blames the right core:** while one is searched the others are at 0. Calculation errors, machine checks from the Windows log and crashes
   count against the core they belong to, also a crash in a game last night. A value that failed is not offered again.
 - **Proves as long as you like:** each round takes other loads, for example over night, and the result says how many rounds held.
-- **Knows your best cores:** the two that boost highest keep more safety, because they also carry most of the everyday load.
-- **Tests like a game:** besides steady load there are pauses, bursts and the rhythm of a game, for crashes that full load never shows.
+- **Knows your best cores:** the cores that boost highest (on dual-CCD CPUs, per CCD) keep more safety, because they also carry most of the everyday load.
+- **Tests like a game:** besides steady load there are pauses, bursts and the rhythm of a game, for crashes that full load never shows; CPUs with AVX-512F (Zen 4 / Zen 5) also get an extra AVX-512 proof step.
 - **Tells you what holds you back:** if the processor runs into its temperature limit, it names the cores and the MHz they lost.
 - **Fourteen ready-made tests,** a page for your own, and everything on the command line too.
 - **Works with an agent:** `pbo mcp` lets Claude and others read everything; with a switch you turn by hand they can do everything.
@@ -42,14 +44,17 @@ Then: **[Guide](docs/rust/guide.md)** · [Anleitung auf Deutsch](docs/rust/anlei
 | Family | State |
 |---|---|
 | Zen 3 desktop (Ryzen 5000) | developed and checked on a Ryzen 7 5800X3D |
-| Zen 4 | in use by testers; found and recovered from real failures on a Ryzen 9 7950X3D |
-| Zen 5 | should work, not checked |
+| Zen 4 desktop (Raphael) | unchecked in code (mandatory self-test); in use by testers (real failures caught on Ryzen 9 7950X3D) |
+| Zen 5 desktop (Granite Ridge) | unchecked in code (mandatory self-test) |
+| APUs / HEDT / Server (Cezanne, Rembrandt, Phoenix, Milan, Chagall, Strix, etc.) | kept read-only until mailbox IDs and fuse maps are verified on hardware |
 
 On a family that is not checked the program first writes each core's own value back and reads it, before it changes anything.
 
 ## Good to know
 
-- **Not code-signed.** Windows SmartScreen or Defender may warn. Every release lists its checksum; `pbo version` shows the one you have.
+- **Catches silent clock stretching & idle crashes:** measures deterministic single-core throughput before vs. after tuning (flagging ≥ 5 % drops) and runs an explicit idle/wake-up integrity check when locking cores and proving results.
+- **Honest Express quick check:** 1-minute screening mode in a 2×2 grid alongside *Fast*, *Balanced*, and *Thorough*, clearly marked to verify stable values afterwards.
+- **Not code-signed.** Windows SmartScreen or Defender may warn. Every release lists its checksum; `corecurve version` shows the one you have.
 - **The driver** is [PawnIO](https://pawnio.eu/), signed and open source. It is loaded when it is needed and stays until the next restart.
   Whether every anti-cheat accepts it has not been studied.
 - **What is checked and what is not** is written down: [safety and compatibility](rust/README.md).

@@ -64,6 +64,7 @@ impl Pulser {
         let total_us = Arc::new(AtomicU64::new(0));
         let (flag, ran, total) = (stop.clone(), ran_us.clone(), total_us.clone());
         let thread = std::thread::spawn(move || {
+            let _timer_1ms = pbo_os::TimerResolutionGuard::acquire_1ms();
             let add = |counter: &AtomicU64, since: Instant| {
                 counter.fetch_add(since.elapsed().as_micros() as u64, Ordering::SeqCst);
             };

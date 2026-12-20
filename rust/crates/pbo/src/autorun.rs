@@ -54,14 +54,13 @@ fn file(store: &Store, name: &str) -> PathBuf {
 /// Writes down how Auto was started. The folder is made first: on a machine where nothing has been saved yet it is not
 /// there, and a marker that is not written means that nothing carries Auto on after a crash (a forced restart showed it).
 pub(crate) fn write_marker(store: &Store, args: &[String]) {
-    let _ = std::fs::create_dir_all(&store.root);
-    let _ = std::fs::write(file(store, "auto_last.txt"), args.join("\n"));
+    let _ = crate::store::atomic_write(&file(store, "auto_last.txt"), args.join("\n").as_bytes());
 }
 
-/// `pbo auto [--intensity fast|normal|thorough] [--keep-proving] [--shutdown] [--webhook URL] [options of run and tune]`.
+/// `corecurve auto [--intensity express|fast|normal|thorough] [--keep-proving] [--shutdown] [--webhook URL] [options of run and tune]`.
 pub fn auto(args: &[String]) -> i32 {
     let mut extras = Extras::default();
-    let mut intensity = Intensity::Fast;
+    let mut intensity = pbo_core::auto::RECOMMENDED_INTENSITY;
     let mut rest: Vec<String> = Vec::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -69,7 +68,7 @@ pub fn auto(args: &[String]) -> i32 {
             match it.next().and_then(|v| Intensity::from_id(v)) {
                 Some(i) => intensity = i,
                 None => {
-                    eprintln!("--intensity takes fast, normal or thorough");
+                    eprintln!("--intensity takes express, fast, normal or thorough");
                     return 2;
                 }
             }
@@ -308,7 +307,9 @@ fn drive(o: &Options, intensity: Intensity, named_step: bool, extras: &Extras) -
         } else {
             0
         };
-        let Some(plan) = Plan::campaign_step(&step, &base, intensity, round) else {
+        let Some(plan) =
+            Plan::campaign_step_with_avx512(&step, &base, intensity, round, os::has_avx512f())
+        else {
             eprintln!("no test list '{}'", step.profile.name());
             return 1;
         };
@@ -378,7 +379,7 @@ fn stalled_text(last_clean: bool) -> &'static str {
 /// Cancels a continuation that is counting down (`pbo resume --cancel`, or the window).
 pub fn cancel_continuation() -> i32 {
     let store = Store::beside_program();
-    match std::fs::write(file(&store, "auto_cancel"), "cancel") {
+    match crate::store::atomic_write(&file(&store, "auto_cancel"), b"cancel") {
         Ok(()) => {
             println!("A continuation that is counting down will not start.");
             0
@@ -441,9 +442,9 @@ fn current_resumes(store: &Store) -> (u32, i64) {
 /// A continuation is starting: one more in a row.
 pub fn note_continuation(store: &Store) {
     let (count, since) = current_resumes(store);
-    let _ = std::fs::write(
-        file(store, "auto_resume.txt"),
-        format!("{} {since}", count + 1),
+    let _ = crate::store::atomic_write(
+        &file(store, "auto_resume.txt"),
+        format!("{} {since}", count + 1).as_bytes(),
     );
 }
 

@@ -27,6 +27,8 @@ pub struct Machine {
     pub smu: RyzenSmu,
     /// APERF and MPERF of each core at the last look, to take the next clock from.
     clock_prev: std::sync::Mutex<Option<Vec<ClockCounters>>>,
+    /// Enforces write-path self-test inside `set_margin` on unverified CPU families.
+    selftest_passed: std::sync::atomic::AtomicBool,
 }
 
 /// One telemetry reading. A field is `None` when it could not be read or the layout is not known (never a guess).
@@ -45,6 +47,8 @@ pub struct Sample {
     /// the interval since the last look. Measured, not requested.
     pub clock_mhz: Option<f32>,
     pub core_clocks: Vec<Option<f32>>,
+    /// Each core's P-state requested clock (MHz), compared with `core_clocks` to spot clock stretching.
+    pub core_requested_clocks: Vec<Option<f32>>,
     pub core_volts: Option<f64>,
     /// Each core's own requested voltage, from its P-state MSR.
     pub core_vids: Vec<Option<f64>>,
@@ -76,10 +80,7 @@ impl Machine {
             .ok_or("the chiplet fuses could not be read")?;
         let c = topology::chiplets(present, down);
         let mut maps = Vec::new();
-        for ccd in 0..c.count {
-            if c.enable_map & (1 << ccd) == 0 && c.count > 1 {
-                continue;
-            }
+        for ccd in topology::enabled_ccd_indices(c.enable_map) {
             let v = amd
                 .read_smn((ccd << 25) + fa.core_disable)
                 .ok_or("a core disable map could not be read")?;
@@ -89,6 +90,8 @@ impl Machine {
             format!("the fuses do not add up to the {cores} cores CPUID reports: the mapping is refused, not guessed")
         })?;
 
+        let selftest_passed =
+            std::sync::atomic::AtomicBool::new(!families::needs_selftest(&family));
         Ok(Machine {
             x3d: brand.to_ascii_uppercase().contains("X3D"),
             brand,
@@ -100,6 +103,7 @@ impl Machine {
             amd,
             smu,
             clock_prev: std::sync::Mutex::new(None),
+            selftest_passed,
         })
     }
 
@@ -115,18 +119,31 @@ impl Machine {
             .collect()
     }
 
-    /// What the processor holds for one core.
+    /// What the processor holds for one core, rejecting implausible values (e.g. raw SMU status codes).
     pub fn read_margin(&self, core: usize) -> Result<i32, String> {
         if !self.family.curve_optimizer {
             return Err("this family has no Curve Optimizer".into());
         }
+        if core >= self.cores {
+            return Err(format!(
+                "core {core} is out of range ({} cores)",
+                self.cores
+            ));
+        }
         let mask = self.core_mask(core);
         let message = families::get_margin_message(self.family.generation)
             .ok_or("no read message is known for this generation")?;
-        self.smu
+        let raw = self
+            .smu
             .send_command(message, [mask, 0, 0, 0, 0, 0])
-            .map(|a| margin::decode(a[0]))
-            .map_err(|e| format!("core {core}: {e}"))
+            .map_err(|e| format!("core {core}: {e}"))?[0];
+        let decoded = margin::decode(raw);
+        if !margin::is_plausible(decoded) {
+            return Err(format!(
+                "core {core}: SMU returned implausible CO margin {decoded} (raw {raw:#X})"
+            ));
+        }
+        Ok(decoded)
     }
 
     pub fn read_margins(&self) -> Result<Vec<i32>, String> {
@@ -171,11 +188,12 @@ impl Machine {
         )
     }
 
-    /// The cores the processor ranks highest (gold and silver). They boost furthest and carry the background work, so
-    /// the tuner keeps extra headroom on them. Empty when the processor reports no usable ranking.
+    /// The cores the processor ranks highest (gold and silver per CCD on dual-CCD parts such as X3D dual-CCD).
+    /// They boost furthest and carry the background work, so the tuner keeps extra headroom on them.
     pub fn preferred_cores(&self) -> std::collections::BTreeSet<usize> {
         let cppc = self.cppc();
-        pbo_core::quality::core_qualities(self.cores, cppc.as_deref())
+        let ccds: Vec<u32> = self.slots.iter().map(|s| s.ccd).collect();
+        pbo_core::quality::core_qualities_per_ccd(&ccds, cppc.as_deref())
             .into_iter()
             .filter(|q| q.rank != pbo_core::quality::Rank::Standard)
             .map(|q| q.core)
@@ -188,9 +206,21 @@ impl Machine {
         (deepest, if self.x3d { 0 } else { 30 })
     }
 
-    /// Writes one core's margin and reads it back. Returns the value the processor now holds: equal to `value` when
-    /// it stuck, anything else when it was clamped or refused (the caller decides what that means).
+    /// Writes one core's margin and reads it back. Enforces the write-path self-test on unverified families.
     pub fn set_margin(&self, core: usize, value: i32) -> Result<i32, String> {
+        if !self
+            .selftest_passed
+            .load(std::sync::atomic::Ordering::SeqCst)
+        {
+            return Err(
+                "unverified processor family: run selftest first before writing Curve Optimizer values"
+                    .into(),
+            );
+        }
+        self.set_margin_unchecked(core, value)
+    }
+
+    fn set_margin_unchecked(&self, core: usize, value: i32) -> Result<i32, String> {
         let (deepest, shallowest) = self.allowed_range();
         if value < deepest || value > shallowest {
             return Err(format!(
@@ -279,7 +309,7 @@ impl Machine {
         let mut table_checked = false;
         let mut table_vcore = None;
         if let Some((version, _)) = self.smu.resolve_pm_table() {
-            let size = pm::table_size(version).unwrap_or(0x994);
+            let size = pm::table_size(version).unwrap_or(pm::DEFAULT_READ_SIZE);
             if let (Some(table), Some(layout)) =
                 (self.smu.read_pm_table(size), pm::layout_for(version))
             {
@@ -320,18 +350,26 @@ impl Machine {
         if s.core_volts.is_none() {
             s.core_volts = table_vcore.map(f64::from);
         }
+        let mut requested = Vec::with_capacity(self.cores);
         s.core_vids = (0..self.cores)
             .map(|core| {
-                let v = self
+                let Some(v) = self
                     .amd
-                    .read_msr_on(core * self.threads_per_core, pstate::MSR)?;
+                    .read_msr_on(core * self.threads_per_core, pstate::MSR)
+                else {
+                    requested.push(None);
+                    return None;
+                };
                 let st = pstate::Status::decode(v as u32);
+                let req = st.requested_mhz();
+                requested.push((req > 0.0).then_some(req as f32));
                 Some(match self.family.vcore {
                     Vcore::Svi2 { .. } => voltage::svi2(st.vid),
                     _ => voltage::svi3(st.vid),
                 })
             })
             .collect();
+        s.core_requested_clocks = requested;
         s
     }
 
@@ -345,8 +383,12 @@ impl Machine {
                 "core {core} holds {before}, outside the range this program writes; not testing with it"
             ));
         }
-        let after = self.set_margin(core, before)?;
+        let after = self.set_margin_unchecked(core, before)?;
         std::thread::sleep(Duration::from_millis(50));
+        if after == before {
+            self.selftest_passed
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+        }
         Ok((before, after))
     }
 }
@@ -368,8 +410,14 @@ impl Machine {
         } else {
             original - 1
         };
-        let moved = self.set_margin(core, moved_to);
-        let restored = self.set_margin(core, original);
+        let moved = self.set_margin_unchecked(core, moved_to);
+        let restored = self.set_margin_unchecked(core, original);
+        if let (Ok(m), Ok(after)) = (&moved, &restored) {
+            if *after == original && *m == moved_to {
+                self.selftest_passed
+                    .store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+        }
         match (moved, restored) {
             (Ok(moved), Ok(after)) => {
                 if after != original {

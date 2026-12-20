@@ -105,8 +105,20 @@ impl Drop for Parking<'_> {
     fn drop(&mut self) {
         if self.used {
             for (core, value) in self.values.iter().enumerate() {
-                if self.machine.read_margin(core) != Ok(*value) {
-                    let _ = self.machine.set_margin(core, *value);
+                for attempt in 0..3 {
+                    if self.machine.read_margin(core) == Ok(*value) {
+                        break;
+                    }
+                    if self.machine.set_margin(core, *value) == Ok(*value) {
+                        break;
+                    }
+                    if attempt < 2 {
+                        std::thread::sleep(std::time::Duration::from_millis(25 * (attempt + 1)));
+                    } else {
+                        eprintln!(
+                            "warning: core {core} could not be restored to {value} after 3 attempts"
+                        );
+                    }
                 }
             }
         }

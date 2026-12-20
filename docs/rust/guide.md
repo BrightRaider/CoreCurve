@@ -1,4 +1,6 @@
-# Guide: PboStudio
+# Guide: CoreCurve
+
+*(formerly PboStudio)*
 
 For the person who uses the program. Every command with its options is in [`rust/README.md`](../../rust/README.md), what changed in
 the [changelog](CHANGELOG.md). [Diese Anleitung auf Deutsch](anleitung.md).
@@ -6,9 +8,12 @@ the [changelog](CHANGELOG.md). [Diese Anleitung auf Deutsch](anleitung.md).
 ## What it does
 
 It finds, for each core of an AMD Ryzen processor, the deepest **Curve Optimizer** value that still calculates without an error
-under load. It loads one core after the other with Prime95 or y-cruncher, writes a value, watches for a calculation error or a
-machine check (WHEA), and goes on step by step. It is developed on a Ryzen 7 5800X3D (Zen 3). Zen 4 is in use by testers, Zen 5 has
-not been seen yet; the program marks both as *not checked* and tests its own way of writing first.
+under load. It loads one core after the other with Prime95 or y-cruncher, writes a value, checks **idle/wake-up stability** and
+**deterministic single-core throughput** (catching silent clock stretching on Zen 4/5 and reporting before/after throughput on the
+result screen and in `result.html`), watches for a calculation error or a machine check (WHEA), and goes on step by step. Every core
+row uses the same horizontal scale on its depth bar, and on dual-CCD processors the preferred cores of each CCD are starred and receive
+extra safety headroom. It is developed on a Ryzen 7 5800X3D (Zen 3). Zen 4 is in use by testers, Zen 5 has not been seen yet; the
+program marks both as *not checked* and tests its own way of writing first.
 
 **It can crash your computer, and that is part of the job:** a value that is too deep is found by failing. Save your work before you
 start.
@@ -29,7 +34,9 @@ start.
    engines\ycruncher\y-cruncher v0.8.7.9547b\Binaries\...
    ```
 3. **Where to put it.** Any folder works. If you want values to be set at every logon, a folder under `C:\Program Files` is the safe
-   place, because the logon task starts `pbo.exe` with full rights; the program warns you otherwise.
+   place, because the logon task starts `pbo.exe` with full rights; the program warns you otherwise. When installed under `Program Files`
+   (or another protected system folder), writable runtime data (`runs/`, `engines/`, reports and diagnostics) moves automatically to
+   `%ProgramData%\PboStudio`. Portable folders keep everything next to `pbo.exe`.
 
 ## The window
 
@@ -43,20 +50,20 @@ passed, or why it had to stop early.
 2. It lowers each core until it gives, and settles on the deepest value that held plus some safety. A core that fails at the value it
    has is taken back up.
 3. It proves the result under five kinds of load, one of them the rhythm of a game, with all values set together. Each time it takes
-   other parts of the work, so that going on finds more.
+   other parts of the work, so that going on finds more. On CPUs with AVX-512F (Zen 4 / Zen 5) it appends a sixth AVX-512 load.
 
 While a core is searched, the others are at 0: an error or a crash can then only come from that core. They get their values back
 afterwards, also when you stop or close the window.
 
 You can stop at any time and go on later. While it runs, a clock counts down the longest it can still take, and each core shows where it started and where it is, for example `0 → -20`.
 
-Above the button you choose how long each test is: *Fast*, *Balanced* or *Thorough*, each with the longest it can take.
+Above the button you choose how long each test is in a 2×2 grid: *Express* (1-minute quick screening only — verify afterwards with *Fast* or *Balanced*), *Fast* (recommended), *Balanced*, or *Thorough*, each with the longest it can take.
 *Fine-tuning* has the rest, chosen to fit your processor:
 
 | Setting | Meaning | Chosen for you |
 |---|---|---|
 | Step | how far the value moves with each test | 5 (1 with *Thorough*) |
-| Safety | counts kept between the deepest value that held and the one that is set; the two best cores keep 2 more | 3 |
+| Safety | counts kept between the deepest value that held and the one that is set; the best cores (per CCD on dual-CCD CPUs) keep 2 more | 3 |
 | Start at | where the search of a core begins that holds no undervolt yet | -20 on X3D, otherwise -15 |
 | Crash | wait for you after a crash, or carry on by itself | wait |
 | At the end | nothing; *Go on* proves the values with other loads, round after round, until you stop it; or the computer is switched off | nothing |
@@ -71,14 +78,14 @@ also shows the same as a command line and saves it as a file.
 
 The time shown is the longest it can take, for the cores you chose:
 
-| Step | What | Minutes per test (Fast, Balanced, Thorough) |
+| Step | What | Minutes per test (Express, Fast, Balanced, Thorough) |
 |---|---|---|
-| 1 | two tests for each core | 2, 3, 6 |
-| 2 | one test for each step down, only for cores with room left | 3, 5, 6 |
-| 3 | five tests for each core | 3, 6, 10 |
+| 1 | two tests for each core | 1, 2, 3, 6 |
+| 2 | one test for each step down, only for cores with room left | 1, 3, 5, 6 |
+| 3 | five tests for each core (+1 AVX-512 test on AVX-512F CPUs) | 1, 3, 6, 10 |
 
 For eight cores on which nothing was ever set, *Fast* takes at most about 4.5 hours, of which 2.5 are steps 1 and 3. A core that fails
-the proof is searched again, and the proof is repeated; that adds time.
+the proof is searched again, and the proof is repeated; that adds time. (The pre-run time estimate counts the five base proof loads; an extra AVX-512 load adds one test slot per core.)
 
 A test shorter than two minutes does not find an unstable core reliably, so a faster setting than *Fast* is not offered.
 
@@ -143,9 +150,13 @@ was not a crash, for example for a Windows update, is not held against a core.
 
 ## Files
 
-Everything is in the folder `runs` next to the program: what was learned about each core, the saved values, and one log for each day.
+Everything is in the folder `runs` next to the program (or `%ProgramData%\PboStudio\runs` when installed under `Program Files`): what was learned about each core (with `schema_version` checking and automatic backup if corrupted), the saved logon profile `co_saved.json` (also `schema_version: 1`, newer unknown versions refused), and one log for each day.
+Custom `--yc-tests` and `--yc-memory` (`16..=4096` MiB per logical processor) are stored inside `Plan` (TOML/JSON/pairs when set) and preserved across Auto resume.
 Nothing is deleted by itself. After a BIOS update or with another processor, what was learned is set aside and the cores are measured
-again. To report a problem, `pbo report` writes one file; look through it before you attach it.
+again. To report a problem, `pbo report` writes `pbo-report.txt` with webhooks and local Windows user profile paths redacted; still review it before attaching. For anonymized hardware-verification data (e.g. Zen 4/5 or APUs), use `pbo diag --anon`.
+
+When using the unprivileged GUI with the elevated helper (`pbo helper`), the helper runs **read-only by default** unless started with `--token <token>` (generated automatically per session by the GUI) or `--allow-control`.
+On unverified CPU families, `Machine::set_margin` enforces the write-path self-test directly and refuses writes until `selftest` passes with verified read-back.
 
 ## What you should know
 

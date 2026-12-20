@@ -6,8 +6,8 @@
 //! functions with another. The modules are embedded unchanged (LGPL-2.1, release 0.2.4 of PawnIO.Modules).
 //!
 //! Provenance: the protocol is the one used by LibreHardwareMonitor and by the vendored ZenStates-Core,
-//! which this was checked against. The register addresses and message IDs are that library's. Every read
-//! here is read-only; stage E0 writes nothing to the processor.
+//! which this was checked against. The register addresses and message IDs are that library's. Reads and
+//! Curve Optimizer writes go through `PciBusLock` and caller range/read-back validation.
 
 #![cfg(windows)]
 

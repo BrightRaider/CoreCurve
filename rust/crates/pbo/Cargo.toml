@@ -1,12 +1,12 @@
 [package]
 name = "pbo"
-description = "PboStudio command line. Stage E0: `pbo diag`, read-only."
+description = "CoreCurve command line and GUI (Ryzen Curve Optimizer auto-tuner)."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [[bin]]
-name = "pbo"
+name = "corecurve"
 path = "src/main.rs"
 
 [dependencies]

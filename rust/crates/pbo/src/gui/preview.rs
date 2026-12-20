@@ -285,6 +285,7 @@ impl App {
             run_cores: if name == "running" { 3 } else { 0 },
             run_seen: if name == "running" { vec![0, 1, 4] } else { Vec::new() },
             carry: None,
+            in_auto_transition: false,
             auto_step: None,
             lang: if german { Lang::De } else { Lang::En },
             tab: match name {
@@ -323,6 +324,7 @@ impl App {
             machine: None,
             link: None,
             started_helper: false,
+            helper_token: None,
             waiting_for_helper: None,
             quit: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
             info: if name == "notelevated" || name == "first" {
@@ -346,6 +348,7 @@ impl App {
                     suggested_start: if many { -15 } else { -20 },
                     best: Some(0),
                     second: Some(1),
+                    preferred: if many { vec![0, 1, 8, 9] } else { vec![0, 1] },
                 })
             },
             machine_error: None,
@@ -361,6 +364,31 @@ impl App {
             agent_acted: (name == "agent").then(Instant::now),
             throttled: if matches!(name, "autodone" | "agent") {
                 [(0, Some(180)), (4, Some(250))].into()
+            } else {
+                BTreeMap::new()
+            },
+            benchmarks: if name == "autodone" {
+                [
+                    (
+                        0,
+                        pbo_core::stretch::BenchRecord {
+                            baseline_ops: 1_000_000.0,
+                            tuned_ops: 1_024_000.0,
+                            delta_pct: 2.4,
+                            stretching: false,
+                        },
+                    ),
+                    (
+                        4,
+                        pbo_core::stretch::BenchRecord {
+                            baseline_ops: 1_000_000.0,
+                            tuned_ops: 1_018_000.0,
+                            delta_pct: 1.8,
+                            stretching: false,
+                        },
+                    ),
+                ]
+                .into()
             } else {
                 BTreeMap::new()
             },
@@ -430,6 +458,7 @@ impl App {
                 edc_limit: Some(130.0),
                 clock_mhz: Some(4550.0),
                 core_clocks: clocks,
+                core_requested_clocks: Vec::new(),
                 core_volts: Some(1.212),
                 core_vids: vec![Some(1.212); cores],
             },
@@ -442,6 +471,7 @@ impl App {
             selftest: if name == "settings" { Some(Ok(())) } else { None },
             setup_busy: None,
             setup_problem: (name == "setupfailed").then(|| format!("prime95: the file has SHA-256 {}, this version of pbo was made with {}. Not installed. The vendor may have published a newer build; if you want it anyway, run again with --accept-unverified.", "0".repeat(64), "1".repeat(64))),
+            setup_cache: None,
             restore_busy: None,
             interrupted: name == "interrupted",
             edit: std::collections::BTreeMap::new(),
@@ -590,7 +620,7 @@ pub fn preview(args: &[String]) -> i32 {
     let (name, out) = (name.clone(), out.clone());
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("PboStudio preview")
+            .with_title("CoreCurve preview")
             .with_inner_size([width, height])
             // Out of sight: the picture is taken from the window's own buffer, not from the screen.
             .with_position([-4000.0, -4000.0])
@@ -598,7 +628,7 @@ pub fn preview(args: &[String]) -> i32 {
         ..Default::default()
     };
     let result = eframe::run_native(
-        "PboStudio preview",
+        "CoreCurve preview",
         options,
         Box::new(move |cc| {
             let mut app = if name == "live" || name == "live-run" || name == "live-auto" {

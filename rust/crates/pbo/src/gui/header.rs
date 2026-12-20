@@ -126,12 +126,12 @@ impl App {
                         ui_.horizontal(|ui_| {
                             ui_.spacing_mut().item_spacing.x = 5.0;
                             ui_.label(
-                                egui::RichText::new("PBO")
+                                egui::RichText::new("CORE")
                                     .size(19.0)
                                     .strong()
                                     .color(p.accent),
                             );
-                            ui_.label(egui::RichText::new("STUDIO").size(19.0).strong());
+                            ui_.label(egui::RichText::new("CURVE").size(19.0).strong());
                         });
                         ui_.horizontal(|ui_| {
                             ui_.spacing_mut().item_spacing.x = 5.0;

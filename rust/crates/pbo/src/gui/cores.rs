@@ -10,8 +10,8 @@ use pbo_ui::widgets::{self as w, Step as Stepper};
 /// Where the columns of a row start, from its left edge.
 const COL_CHECK: f32 = 14.0;
 const COL_NAME: f32 = 44.0;
-const COL_STEPPER: f32 = 104.0;
-const COL_BAR: f32 = 240.0;
+const COL_STEPPER: f32 = 120.0;
+const COL_BAR: f32 = 248.0;
 
 impl App {
     /// Whether a core is part of what is tested: every one when the plan names none and the person has not switched them
@@ -303,12 +303,14 @@ impl App {
                     }
                 }
                 ui_.add_space(COL_NAME - COL_CHECK - 20.0 + 2.0);
-                // The best and the second best core get a star (gold and silver), with what it means on hover.
+                // The best and second best cores get a star (gold and silver); extra CCD preferred cores get a gold star too.
                 let star = self.info.as_ref().and_then(|i| {
                     if i.best == Some(core) {
                         Some((p.accent, Key::CoreBest))
                     } else if i.second == Some(core) {
                         Some((p.muted, Key::CoreSecond))
+                    } else if i.preferred.contains(&core) {
+                        Some((p.accent, Key::CorePreferredCcd))
                     } else {
                         None
                     }
@@ -365,12 +367,17 @@ impl App {
             }
         }
 
-        // Right: the clock and the state, filled from the right edge.
+        // Fixed right column width so every depth bar uses the exact same horizontal scale across all rows.
+        let right_w = if compact { 82.0 } else { 210.0 };
         let right = egui::Rect::from_min_max(
-            egui::Pos2::new(rect.left() + COL_BAR + 40.0, rect.top()),
+            egui::Pos2::new(
+                (rect.right() - right_w - 8.0).max(rect.left() + COL_BAR + 40.0),
+                rect.top(),
+            ),
             egui::Pos2::new(rect.right() - 8.0, rect.bottom()),
         );
-        let (_, used) = ui::place(
+        let at_limit = held.is_some_and(|h| h <= info.deepest);
+        ui::place(
             ui_,
             right,
             egui::Layout::right_to_left(egui::Align::Center),
@@ -396,42 +403,77 @@ impl App {
                 } else if let Some(text) = &moved {
                     ui::chip(ui_, dark, text, ChipKind::Info);
                 } else {
-                    match k {
+                    let (label, kind, tip) = match k {
                         Some(k) if k.worst_failed.is_some() => {
                             let bad = k.worst_failed.unwrap_or(0);
-                            let text = if compact {
+                            let short = if compact {
                                 bad.to_string()
+                            } else if at_limit {
+                                format!(
+                                    "{} · {} {bad}",
+                                    t(Key::AtChipLimitShort),
+                                    t(Key::CoreFailedShort)
+                                )
+                            } else {
+                                format!("{} {bad}", t(Key::CoreFailedShort))
+                            };
+                            let full = if at_limit {
+                                format!("{} · {} {bad}", t(Key::AtChipLimit), t(Key::CoreFailedAt))
                             } else {
                                 format!("{} {bad}", t(Key::CoreFailedAt))
                             };
-                            ui::chip(ui_, dark, &text, ChipKind::Danger);
+                            (short, ChipKind::Danger, full)
                         }
                         Some(k) if k.best_passed.is_some() => {
                             let good = k.best_passed.unwrap_or(0);
-                            let text = if compact {
+                            let short = if compact {
                                 good.to_string()
+                            } else if at_limit {
+                                format!(
+                                    "{} · {} {good}",
+                                    t(Key::AtChipLimitShort),
+                                    t(Key::CoreHeldShort)
+                                )
+                            } else {
+                                format!("{} {good}", t(Key::CoreHeldShort))
+                            };
+                            let full = if at_limit {
+                                format!("{} · {} {good}", t(Key::AtChipLimit), t(Key::CoreBestHeld))
                             } else {
                                 format!("{} {good}", t(Key::CoreBestHeld))
                             };
-                            ui::chip(ui_, dark, &text, ChipKind::Ok);
+                            (short, ChipKind::Ok, full)
                         }
-                        _ => {
-                            if !compact {
-                                ui::chip(ui_, dark, t(Key::StateReady), ChipKind::Muted);
-                            }
-                        }
-                    }
-                    if held.is_some_and(|h| h <= info.deepest) && !compact {
-                        ui::chip(ui_, dark, t(Key::AtChipLimit), ChipKind::Accent);
+                        _ if at_limit => (
+                            if compact {
+                                t(Key::AtChipLimitShort).to_string()
+                            } else {
+                                t(Key::AtChipLimit).to_string()
+                            },
+                            ChipKind::Accent,
+                            t(Key::AtChipLimit).to_string(),
+                        ),
+                        _ => (
+                            if compact {
+                                String::new()
+                            } else {
+                                t(Key::StateReady).to_string()
+                            },
+                            ChipKind::Muted,
+                            t(Key::CoreNothingKnown).to_string(),
+                        ),
+                    };
+                    if !label.is_empty() {
+                        ui::chip(ui_, dark, &label, kind).on_hover_text(tip);
                     }
                 }
             },
         );
 
-        // The bar takes what is left in the middle.
+        // The bar takes the exact same width on every core row.
         if let Some(v) = shown {
             let x0 = rect.left() + COL_BAR;
-            let x1 = (used.left() - 12.0).min(rect.right() - 12.0);
+            let x1 = (right.left() - 12.0).min(rect.right() - 12.0);
             if x1 - x0 > 36.0 {
                 let bar = egui::Rect::from_min_max(
                     egui::Pos2::new(x0, rect.center().y - 8.0),

@@ -18,9 +18,9 @@ use crate::store::Store;
 /// The versions of the protocol this speaks; what it uses is the same in all of them.
 const VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
-const NO_WINDOW: &str = "PboStudio is not open, or not with administrator rights. Ask the person to start pbo.exe and to confirm the question Windows asks; no program can do that for them.";
+const NO_WINDOW: &str = "CoreCurve is not open, or not with administrator rights. Ask the person to start corecurve.exe and to confirm the question Windows asks; no program can do that for them.";
 
-const INSTRUCTIONS: &str = "PboStudio tests the cores of an AMD Ryzen processor and finds each core's Curve Optimizer value (negative counts: deeper means less voltage). Reading always works; changing and starting need the switch AGENT in the window, which only the person can turn on. A value that is too deep can crash the computer at once, and during Auto a crash is an expected way to find the limit: before starting a run or setting a deeper value, make sure the person knows and has saved their work. Values are live and gone after a restart, unless they are entered in the BIOS or set at every logon. Auto checks what the cores hold, searches each core, and proves the result; it takes hours and goes on by itself. Follow it with pbo_wait and pbo_status. A core is only proven when Auto says it is done.";
+const INSTRUCTIONS: &str = "CoreCurve tests the cores of an AMD Ryzen processor and finds each core's Curve Optimizer value (negative counts: deeper means less voltage). Reading always works; changing and starting need the switch AGENT in the window, which only the person can turn on. A value that is too deep can crash the computer at once, and during Auto a crash is an expected way to find the limit: before starting a run or setting a deeper value, make sure the person knows and has saved their work. Values are live and gone after a restart, unless they are entered in the BIOS or set at every logon. Auto checks what the cores hold, searches each core, and proves the result; it takes hours and goes on by itself. Follow it with pbo_wait and pbo_status. A core is only proven when Auto says it is done.";
 
 /// How the window is asked: the pipe, or a stand-in in the tests.
 type Ask<'a> = dyn Fn(&str) -> Result<String, String> + 'a;
@@ -276,7 +276,7 @@ fn answer(ask: &Ask, line: &str) -> Option<Value> {
             json!({
                 "protocolVersion": VERSIONS.iter().find(|v| **v == wanted).unwrap_or(&VERSIONS[0]),
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "pbostudio", "title": "PboStudio", "version": env!("CARGO_PKG_VERSION")},
+                "serverInfo": {"name": "corecurve", "title": "CoreCurve", "version": env!("CARGO_PKG_VERSION")},
                 "instructions": INSTRUCTIONS,
             })
         }
@@ -364,7 +364,7 @@ mod tests {
             json!({"protocolVersion": "2025-03-26"}),
         );
         assert_eq!(a["result"]["protocolVersion"], "2025-03-26");
-        assert_eq!(a["result"]["serverInfo"]["name"], "pbostudio");
+        assert_eq!(a["result"]["serverInfo"]["name"], "corecurve");
         assert!(a["result"]["capabilities"]["tools"].is_object());
         // A version nobody knows gets the newest one this speaks.
         let a = rpc(

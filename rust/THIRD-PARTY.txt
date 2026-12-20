@@ -18,7 +18,7 @@ pbo.exe contains the work of others, used under the licences below.
    bytemuck_derive v1.12.1   Zlib OR Apache-2.0 OR MIT   https://github.com/Lokathor/bytemuck
    byteorder-lite v0.1.0   Unlicense OR MIT   https://github.com/image-rs/byteorder-lite
    cfg-if v1.0.5   MIT OR Apache-2.0   https://github.com/rust-lang/cfg-if
-   clipboard-win v5.4.1   BSL-1.0   https://github.com/DoumanAsh/clipboard-win   (text: Boost Software License 1.0, below)
+   clipboard-win v5.5.0   BSL-1.0   https://github.com/DoumanAsh/clipboard-win   (text: Boost Software License 1.0, below)
    cpufeatures v0.2.17   MIT OR Apache-2.0   https://github.com/RustCrypto/utils
    crc32fast v1.5.2   MIT OR Apache-2.0   https://github.com/srijs/rust-crc32fast
    crypto-common v0.1.7   MIT OR Apache-2.0   https://github.com/RustCrypto/traits
@@ -38,7 +38,7 @@ pbo.exe contains the work of others, used under the licences below.
    error-code v3.4.0   BSL-1.0   https://github.com/DoumanAsh/error-code
    fdeflate v0.3.7   MIT OR Apache-2.0   https://github.com/image-rs/fdeflate
    flate2 v1.1.10   MIT OR Apache-2.0   https://github.com/rust-lang/flate2-rs
-   form_urlencoded v1.2.2   MIT OR Apache-2.0   https://github.com/servo/rust-url
+   form_urlencoded v1.2.3   MIT OR Apache-2.0   https://github.com/servo/rust-url
    generic-array v0.14.7   MIT   https://github.com/fizyk20/generic-array.git
    glow v0.14.2   MIT OR Apache-2.0 OR Zlib   https://github.com/grovesNL/glow
    glutin v0.32.3   Apache-2.0   https://github.com/rust-windowing/glutin
@@ -73,7 +73,7 @@ pbo.exe contains the work of others, used under the licences below.
    parking_lot v0.12.5   MIT OR Apache-2.0   https://github.com/Amanieu/parking_lot
    parking_lot_core v0.9.12   MIT OR Apache-2.0   https://github.com/Amanieu/parking_lot
    percent-encoding v2.3.2   MIT OR Apache-2.0   https://github.com/servo/rust-url/
-   pin-project-lite v0.2.17   Apache-2.0 OR MIT   https://github.com/taiki-e/pin-project-lite
+   pin-project-lite v0.2.19   Apache-2.0 OR MIT   https://github.com/taiki-e/pin-project-lite
    png v0.18.1   MIT OR Apache-2.0   https://github.com/image-rs/image-png
    potential_utf v0.1.6   Unicode-3.0   https://github.com/unicode-org/icu4x
    proc-macro2 v1.0.107   MIT OR Apache-2.0   https://github.com/dtolnay/proc-macro2
@@ -81,8 +81,8 @@ pbo.exe contains the work of others, used under the licences below.
    quote v1.0.47   MIT OR Apache-2.0   https://github.com/dtolnay/quote
    raw-window-handle v0.6.2   MIT OR Apache-2.0 OR Zlib   https://github.com/rust-windowing/raw-window-handle
    scopeguard v1.2.0   MIT OR Apache-2.0   https://github.com/bluss/scopeguard
-   serde_core v1.0.229   MIT OR Apache-2.0   https://github.com/serde-rs/serde
-   serde_json v1.0.154   MIT OR Apache-2.0   https://github.com/serde-rs/json
+   serde_core v1.0.230   MIT OR Apache-2.0   https://github.com/serde-rs/serde
+   serde_json v1.0.157   MIT OR Apache-2.0   https://github.com/serde-rs/json
    sha2 v0.10.9   MIT OR Apache-2.0   https://github.com/RustCrypto/hashes
    simd-adler32 v0.3.10   MIT   https://github.com/mcountryman/simd-adler32
    smallvec v1.16.3   MIT OR Apache-2.0   https://github.com/servo/rust-smallvec
@@ -98,7 +98,7 @@ pbo.exe contains the work of others, used under the licences below.
    typenum v1.20.1   MIT OR Apache-2.0   https://github.com/paholg/typenum
    unicode-ident v1.0.27   (MIT OR Apache-2.0) AND Unicode-3.0   https://github.com/dtolnay/unicode-ident
    unicode-segmentation v1.13.3   MIT OR Apache-2.0   https://github.com/unicode-rs/unicode-segmentation
-   url v2.5.8   MIT OR Apache-2.0   https://github.com/servo/rust-url
+   url v2.5.9   MIT OR Apache-2.0   https://github.com/servo/rust-url
    utf8_iter v1.0.4   Apache-2.0 OR MIT   https://github.com/hsivonen/utf8_iter
    webbrowser v1.2.4   MIT OR Apache-2.0   https://github.com/amodm/webbrowser-rs
    web-time v1.1.0   MIT OR Apache-2.0   https://github.com/daxpedda/web-time
@@ -107,7 +107,6 @@ pbo.exe contains the work of others, used under the licences below.
    windows-link v0.2.1   MIT OR Apache-2.0   https://github.com/microsoft/windows-rs
    windows-sys v0.52.0   MIT OR Apache-2.0   https://github.com/microsoft/windows-rs
    windows-sys v0.59.0   MIT OR Apache-2.0   https://github.com/microsoft/windows-rs
-   windows-sys v0.61.2   MIT OR Apache-2.0   https://github.com/microsoft/windows-rs
    windows-targets v0.52.6   MIT OR Apache-2.0   https://github.com/microsoft/windows-rs
    winit v0.30.13   Apache-2.0   https://github.com/rust-windowing/winit
    writeable v0.6.4   Unicode-3.0   https://github.com/unicode-org/icu4x
@@ -124,7 +123,7 @@ pbo.exe contains the work of others, used under the licences below.
 Prime95 and y-cruncher are not part of PboStudio. They are fetched from their vendors and have terms of their own.
 
 ====================================================================================================
-ab_glyph v0.2.32, ab_glyph_rasterizer v0.1.10, arboard v3.7.0, fdeflate v0.3.7, image v0.25.10, itoa v1.0.18, litrs v1.0.1, miniz_oxide v0.8.9, miniz_oxide v0.9.1, owned_ttf_parser v0.25.1, pin-project-lite v0.2.17, proc-macro2 v1.0.107, quote v1.0.47, raw-window-handle v0.6.2, serde_core v1.0.229, serde_json v1.0.154, syn v3.0.9, unicode-ident v1.0.27
+ab_glyph v0.2.32, ab_glyph_rasterizer v0.1.10, arboard v3.7.0, fdeflate v0.3.7, image v0.25.10, itoa v1.0.18, litrs v1.0.1, miniz_oxide v0.8.9, miniz_oxide v0.9.1, owned_ttf_parser v0.25.1, pin-project-lite v0.2.19, proc-macro2 v1.0.107, quote v1.0.47, raw-window-handle v0.6.2, serde_core v1.0.230, serde_json v1.0.157, syn v3.0.9, unicode-ident v1.0.27
 ----------------------------------------------------------------------------------------------------
 Apache License
                            Version 2.0, January 2004
@@ -525,7 +524,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ====================================================================================================
-adler2 v2.0.1, displaydoc v0.2.7, glow v0.14.2, itoa v1.0.18, once_cell v1.21.4, pin-project-lite v0.2.17, proc-macro2 v1.0.107, quote v1.0.47, serde_core v1.0.229, serde_json v1.0.154, smol_str v0.2.2, syn v3.0.9, unicode-ident v1.0.27, zmij v1.0.23
+adler2 v2.0.1, displaydoc v0.2.7, glow v0.14.2, itoa v1.0.18, once_cell v1.21.4, pin-project-lite v0.2.19, proc-macro2 v1.0.107, quote v1.0.47, serde_core v1.0.230, serde_json v1.0.157, smol_str v0.2.2, syn v3.0.9, unicode-ident v1.0.27, zmij v1.0.23
 ----------------------------------------------------------------------------------------------------
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -552,7 +551,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-ahash v0.8.12, bitflags v2.13.2, block-buffer v0.10.4, bytemuck v1.25.2, bytemuck_derive v1.12.1, cfg-if v1.0.5, cpufeatures v0.2.17, crypto-common v0.1.7, digest v0.10.7, displaydoc v0.2.7, document-features v0.2.12, flate2 v1.1.10, form_urlencoded v1.2.2, glow v0.14.2, idna v1.1.0, idna_adapter v1.2.2, lock_api v0.4.14, log v0.4.34, nohash-hasher v0.2.0, num-traits v0.2.19, once_cell v1.21.4, parking_lot v0.12.5, parking_lot_core v0.9.12, percent-encoding v2.3.2, png v0.18.1, scopeguard v1.2.0, sha2 v0.10.9, smallvec v1.16.3, smol_str v0.2.2, stable_deref_trait v1.2.1, static_assertions v1.1.0, ttf-parser v0.25.1, unicode-segmentation v1.13.3, url v2.5.8, utf8_iter v1.0.4
+ahash v0.8.12, bitflags v2.13.2, block-buffer v0.10.4, bytemuck v1.25.2, bytemuck_derive v1.12.1, cfg-if v1.0.5, cpufeatures v0.2.17, crypto-common v0.1.7, digest v0.10.7, displaydoc v0.2.7, document-features v0.2.12, flate2 v1.1.10, form_urlencoded v1.2.3, glow v0.14.2, idna v1.1.0, idna_adapter v1.2.2, lock_api v0.4.14, log v0.4.34, nohash-hasher v0.2.0, num-traits v0.2.19, once_cell v1.21.4, parking_lot v0.12.5, parking_lot_core v0.9.12, percent-encoding v2.3.2, png v0.18.1, scopeguard v1.2.0, sha2 v0.10.9, smallvec v1.16.3, smol_str v0.2.2, stable_deref_trait v1.2.1, static_assertions v1.1.0, ttf-parser v0.25.1, unicode-segmentation v1.13.3, url v2.5.9, utf8_iter v1.0.4
 ----------------------------------------------------------------------------------------------------
 Apache License
                         Version 2.0, January 2004
@@ -1946,7 +1945,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-form_urlencoded v1.2.2
+form_urlencoded v1.2.3
 ----------------------------------------------------------------------------------------------------
 Copyright (c) 2013-2016 The rust-url developers
 
@@ -2297,7 +2296,7 @@ Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 
 ====================================================================================================
-idna v1.1.0, percent-encoding v2.3.2, url v2.5.8
+idna v1.1.0, percent-encoding v2.3.2, url v2.5.9
 ----------------------------------------------------------------------------------------------------
 Copyright (c) 2013-2025 The rust-url developers
 
@@ -3934,7 +3933,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ====================================================================================================
-windows_x86_64_msvc v0.52.6, windows-link v0.2.1, windows-sys v0.52.0, windows-sys v0.59.0, windows-sys v0.61.2, windows-targets v0.52.6
+windows_x86_64_msvc v0.52.6, windows-link v0.2.1, windows-sys v0.52.0, windows-sys v0.59.0, windows-targets v0.52.6
 ----------------------------------------------------------------------------------------------------
 Apache License
                            Version 2.0, January 2004
@@ -4139,7 +4138,7 @@ Apache License
    limitations under the License.
 
 ====================================================================================================
-windows_x86_64_msvc v0.52.6, windows-link v0.2.1, windows-sys v0.52.0, windows-sys v0.59.0, windows-sys v0.61.2, windows-targets v0.52.6
+windows_x86_64_msvc v0.52.6, windows-link v0.2.1, windows-sys v0.52.0, windows-sys v0.59.0, windows-targets v0.52.6
 ----------------------------------------------------------------------------------------------------
 MIT License
 

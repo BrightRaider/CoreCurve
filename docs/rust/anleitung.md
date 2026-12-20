@@ -1,13 +1,18 @@
-# Anleitung: PboStudio (Rust)
+# Anleitung: CoreCurve
 
-Für den, der das Programm benutzt. Wie es gebaut ist und was geprüft wurde, steht in [README.md](README.md); jeder Befehl
+*(ehemals PboStudio)*
+
+Für den, der das Programm benutzt (`corecurve.exe`). Wie es gebaut ist und was geprüft wurde, steht in [README.md](README.md); jeder Befehl
 mit seinen Schaltern in [`rust/README.md`](../../rust/README.md).
 
 ## Was es tut
 
 Es sucht für jeden Kern eines AMD-Ryzen-Prozessors den tiefsten Wert des **Curve Optimizers**, der unter Last noch fehlerfrei
-rechnet. Dafür belastet es einen Kern nach dem anderen mit Prime95 oder y-cruncher, schreibt den Wert, wartet, ob ein
-Rechenfehler oder ein Machine Check (WHEA) kommt, und geht Schritt für Schritt weiter. Entwickelt und geprüft wird es an einem
+rechnet. Dafür belastet es einen Kern nach dem anderen mit Prime95 oder y-cruncher, prüft zusätzlich **Leerlauf-/Aufwach-Stabilität**
+sowie den **echten Durchsatz (Ops/s)** gegen den Startwert (um heimliches Clock-Stretching auf Zen 4/5 aufzudecken und auf der
+Ergebnisseite bzw. in `result.html` einen Vorher-/Nachher-Vergleich zu zeigen), wartet auf Rechenfehler oder Machine Checks (WHEA)
+und geht Schritt für Schritt weiter. Alle Kern-Balken nutzen dieselbe feste Skala,
+und auf Dual-CCD-CPUs werden die bevorzugten Kerne je CCD markiert und mit zusätzlichem Sicherheitsabstand behandelt. Entwickelt und geprüft wird es an einem
 Ryzen 7 5800X3D (Zen 3). **Zen 4 benutzen Tester, Zen 5 ist noch nicht gesehen**; beide sind im Programm als „ungeprüft" gekennzeichnet.
 [This guide in English](guide.md).
 
@@ -30,15 +35,17 @@ Ryzen 7 5800X3D (Zen 3). **Zen 4 benutzen Tester, Zen 5 ist noch nicht gesehen**
    engines\ycruncher\y-cruncher v0.8.7.9547b\Binaries\...
    ```
 4. **Prüfen:** `pbo ready` sagt, was für eine Nacht ohne Aufsicht noch fehlt (Anmeldeaufgabe, automatische Anmeldung, Ruhezustand,
-   Speicherplatz, Temperatur). `pbo diag` schreibt `pbo-diag.txt`, hilfreich, wenn etwas nicht erkannt wird.
+   Speicherplatz, Temperatur). `pbo diag` schreibt `pbo-diag.txt`, hilfreich, wenn etwas nicht erkannt wird; `pbo diag --anon` gibt
+   eine anonymisierte Markdown-Zusammenfassung ohne Pfade/Namen für GitHub-Issues aus.
+   Liegt `pbo.exe` unter `C:\Program Files` (oder einem anderen geschützten Systemordner), landen schreibbare Laufzeitdaten (`runs\`,
+   `engines\`, Reports und Diagnose) automatisch unter `%ProgramData%\PboStudio`; in normalen/portablen Ordnern bleiben sie neben `pbo.exe`.
 
 ## Das Fenster
 
 `pbo` ohne Befehl öffnet es. Oben die Messwerte mit ihren Grenzen; links die Kerne (Auswahl, Wert mit Pfeilen, Tiefe, was gehalten
 hat und was durchgefallen ist); rechts drei Reiter.
 
-- **Auto:** Programm starten, *Auto*, **Start**, mehr ist nicht nötig. Oben die drei Stufen *Schnell*, *Ausgewogen*, *Gründlich*
-  (die Länge der Tests), jede mit der Zeit im ungünstigsten Fall und einer Zeile, was sie bedeutet. Darunter die drei Schritte
+- **Auto:** Programm starten, *Auto*, **Start**, mehr ist nicht nötig. Oben die vier Stufen im 2×2-Raster: *Express* (1-Min.-Schnellcheck — danach bitte mit *Schnell* oder *Ausgewogen* prüfen), *Schnell* (empfohlen), *Ausgewogen* und *Gründlich*, jede mit der Zeit im ungünstigsten Fall und einer Zeile, was sie bedeutet. Darunter die drei Schritte
   von Auto und der Knopf. Alles andere ist **vorgewählt, passend zu deinem Prozessor**. Wer selbst eingreifen will, klickt unten
   auf **Feineinstellung**; der Knopf verschwindet, und es erscheinen fünf Zeilen (mit **Zurück** oben rechts schließt man sie wieder): **Schritt** (wie weit der Wert pro Test sinkt,
   1 bis 5 Zähler), **Sicherheit** (der Abstand, den der Kern am Ende zu dem Wert behält, der noch hielt, 1 bis 5) und **Start bei**
@@ -74,9 +81,9 @@ Die Zahl auf den drei Kacheln ist der **ungünstigste Fall** für die gewählten
 
 | Phase | Was | Wie viel |
 |---|---|---|
-| 1 Prüfen | jeder Kern mit **zwei** Tests bei dem Wert, den er gerade hält | Kerne × 2 × Minuten (Schnell 2, Ausgewogen 3, Gründlich 6) |
-| 2 Suche | nur Kerne, die noch tiefer können (mehr als der Sicherheitsabstand vom Limit entfernt) | je Kern: (Weg bis zum Limit ÷ Schritt + 1) Tests × Minuten (3, 5, 6) |
-| 3 Beweis | jeder Kern mit **fünf** Lasten (Prime95 SSE, AVX, AVX2, y-cruncher, Rhythmus eines Spiels) | Kerne × 5 × Minuten (3, 6, 10) |
+| 1 Prüfen | jeder Kern mit **zwei** Tests bei dem Wert, den er gerade hält | Kerne × 2 × Minuten (Express 1, Schnell 2, Ausgewogen 3, Gründlich 6) |
+| 2 Suche | nur Kerne, die noch tiefer können (mehr als der Sicherheitsabstand vom Limit entfernt) | je Kern: (Weg bis zum Limit ÷ Schritt + 1) Tests × Minuten (1, 3, 5, 6) |
+| 3 Beweis | jeder Kern mit **fünf** Lasten (Prime95 SSE, AVX, AVX2, y-cruncher, Rhythmus eines Spiels; +1 AVX-512-Last auf AVX-512F-CPUs) | Kerne × 5 × Minuten (1, 3, 6, 10) |
 
 - **Phase 1 und 3 laufen immer ganz durch**, solange kein Kern durchfällt. Sie hängen nicht davon ab, wie tief ein Kern schon steht.
   Ein Kern auf −30 spart nur die Suche; er braucht den Beweis eher mehr, weil nichts anderes zeigt, dass er hält.
@@ -85,7 +92,8 @@ Die Zahl auf den drei Kacheln ist der **ungünstigste Fall** für die gewählten
   Wert, der hielt, plus Sicherheitsabstand.
 - Bei **acht Kernen** und Schnell sind Phase 1 und 3 zusammen **2,5 Stunden**, bei Ausgewogen 4,8, bei Gründlich 8,3. Mehr als diese
   Zeit lässt sich mit Auto nicht sparen; ist man schon dort, bleibt nur ein anderer Test (Reiter *Tests*).
-- Ändert man **Schritt** oder **Sicherheit**, rechnen die Kacheln neu.
+- Die Zeitschätzung rechnet mit den fünf Basis-Lasten von Phase 3; auf AVX-512F-CPUs (Zen 4 / Zen 5) kommt ein zusätzlicher AVX-512-Durchgang je Kern hinzu.
+- Ändert man **Schritt** oder **Sicherheit**, rechnen die Kacheln neu. Die besten Kerne erhalten +2 Zähler Sicherheitsabstand (auf Dual-CCD-CPUs je CCD).
 
 ## Der schnellste Weg zu einem guten Ergebnis
 
@@ -192,7 +200,7 @@ Zeit" gelten auch für den Agenten. **Ein zu tiefer Wert kann den Rechner abstü
 
 ## Was das Programm auf den Prozessor schreibt
 
-Nur die Curve-Optimizer-Werte der Kerne, jeden mit **Rücklesen**; nie einen Wert über 0; bei Zen 3 nie tiefer als −30. Bricht man
+Nur die Curve-Optimizer-Werte der Kerne, jeden mit **Rücklesen**; nie einen Wert über 0; bei Zen 3 nie tiefer als −30. Auf ungeprüften CPU-Familien erzwingt `Machine::set_margin` den Selbsttest direkt vor dem ersten Schreibbefehl. Bricht man
 einen Lauf ab, stellt das Programm die Werte wieder her. Vor dem ersten Lauf, der Werte ändert, macht es einen Wiederherstellungspunkt von
 Windows, höchstens einen am Tag (unter *System*, *Einstellungen* abschaltbar; ist der Computerschutz aus, sagt es das und läuft trotzdem). Ein Test der gehaltenen Werte (`pbo run`) schreibt nichts.
 
@@ -205,9 +213,9 @@ nächsten Lauf oder mit `pbo resume`) vermerkt das Programm den Wert, der lief, 
 
 ## Dateien
 
-Alles liegt im Ordner `runs\` neben dem Programm: `core_knowledge.json` (was je Kern gehalten hat und durchgefallen ist, mit der
-BIOS-Version und dem Prozessor; nach einem BIOS-Update oder mit einem anderen Prozessor wird sie als `core_knowledge.bios-….json` beiseitegelegt, und die Kerne werden neu gemessen), `co_saved.json` (die gesicherten Werte), `settings.json` und `logs\` (ein Protokoll je Tag, der Tag endet um
-06:00; **nichts wird von selbst gelöscht**). `pbo import` übernimmt, was eine 1.x-Fassung hinterlassen hat.
+Alles liegt im Ordner `runs\` neben dem Programm (bzw. unter `%ProgramData%\PboStudio\runs\`, wenn `pbo.exe` unter `C:\Program Files` installiert ist): `core_knowledge.json` (was je Kern gehalten hat und durchgefallen ist, mit `schema_version`, Sicherungskopie bei beschädigtem JSON, BIOS-Version und Prozessor; nach einem BIOS-Update oder mit einem anderen Prozessor wird sie als `core_knowledge.bios-….json` beiseitegelegt, und die Kerne werden neu gemessen), `co_saved.json` (die gesicherten Werte, ebenfalls mit `schema_version: 1`; neuere unbekannte Schemas werden ignoriert), `window.json` und `logs\` (ein Protokoll je Tag, der Tag endet um 06:00; **nichts wird von selbst gelöscht**). Eigene y-cruncher-Einstellungen (`--yc-tests`, `--yc-memory` von `16` bis `4096` MiB) werden im `Plan` (TOML/JSON/Pairs, nur wenn gesetzt) gespeichert und beim Fortsetzen von Auto übernommen. `pbo import` übernimmt, was eine 1.x-Fassung hinterlassen hat.
+
+`pbo report` schwärzt Webhook-Tokens und lokale Windows-Benutzerpfade (`C:\Users\[user]\...`) automatisch; vor dem Anhängen dennoch kurz prüfen. Der erhöhte Helfer (`pbo helper`) arbeitet **standardmäßig nur lesend**; schreibende Befehle erfordern ein Sitzungs-Token (`--token <token>`, vom Fenster automatisch erzeugt) oder explizites `--allow-control`.
 
 ## Grenzen, ehrlich
 

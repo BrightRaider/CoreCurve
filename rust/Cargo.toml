@@ -2,8 +2,6 @@
 #
 # Layers, arrows point down only (ADR-0003):
 #   pbo (program)  ->  pbo-smu, pbo-os  ->  pbo-core (pure: no operating system, no files, no clock)
-#
-# This is stage E0, the proof: read-only access on real hardware and nothing else.
 [workspace]
 resolver = "2"
 members = [
@@ -17,7 +15,7 @@ members = [
 ]
 
 [workspace.package]
-version = "1.3.0"
+version = "1.0.0"
 edition = "2021"
 license = "GPL-3.0-only"
 repository = "https://github.com/BrightRaider/PboStudio"

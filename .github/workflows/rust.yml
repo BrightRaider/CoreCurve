@@ -8,6 +8,8 @@ on:
     paths: ['rust/**', 'spec/**', 'tests/PboStudio.Tests/Vectors/**', '.github/workflows/rust.yml']
   pull_request:
     paths: ['rust/**', 'spec/**', 'tests/PboStudio.Tests/Vectors/**', '.github/workflows/rust.yml']
+  schedule:
+    - cron: '0 6 * * 1'
   workflow_dispatch:
 
 jobs:
@@ -61,7 +63,21 @@ jobs:
           ./target/release/pbo.exe version
           Get-FileHash ./target/release/pbo.exe -Algorithm SHA256 | Format-List
 
-      # The way of a person who has just downloaded the program: 1.2.0 was released with a setup that refused every download.
+      # Live vendor download check moved to a manual/scheduled job below so PRs do not flake on upstream URL churn.
+  live-setup-check:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - name: Release build
+        run: cargo build --release --locked
       - name: The program alone in an empty folder installs its test programs
         shell: pwsh
         run: |

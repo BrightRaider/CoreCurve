@@ -66,6 +66,10 @@ pub struct Session<'a> {
     pub lock: Option<os::RunLock>,
     work_root: PathBuf,
     whea_since: String,
+    whea_record_id: Option<u64>,
+    whea_warned: bool,
+    stretch_streak: u32,
+    stretched: std::collections::BTreeSet<usize>,
     names: eventlog::Names,
 }
 
@@ -116,6 +120,10 @@ impl<'a> Session<'a> {
             lock: None,
             work_root: store.root.join("engine-work"),
             whea_since: os::utc_iso(),
+            whea_record_id: None,
+            whea_warned: false,
+            stretch_streak: 0,
+            stretched: std::collections::BTreeSet::new(),
             names: eventlog::Names::measure(),
         }
     }
@@ -178,7 +186,11 @@ impl<'a> Session<'a> {
             },
             started_utc: self.started_utc.clone(),
         };
-        let _ = self.store.write_run_state(&state);
+        if let Err(e) = self.store.write_run_state(&state) {
+            return Outcome::Inconclusive(format!(
+                "could not save crash-recovery state.json before testing: {e}"
+            ));
+        }
 
         let mut stress = match Stress::start(setup, &self.work_root, core, &threads) {
             Ok(s) => s,
@@ -301,14 +313,23 @@ impl<'a> Session<'a> {
                 let volts = s
                     .core_volts
                     .map_or("n/a".to_string(), |v| format!("{v:.3}V"));
+                let eff = s.core_clocks.get(core).copied().flatten();
+                let req = s.core_requested_clocks.get(core).copied().flatten();
                 let _ = self.log.line(&format!(
-                    "telemetry core {core}: temp {} ppt {} tdc {} edc {} vcore {volts}",
+                    "telemetry core {core}: temp {} ppt {} tdc {} edc {} vcore {volts} clk {} req {}",
                     f(s.temperature, "C"),
                     f(s.ppt_watts, "W"),
                     f(s.tdc_amps, "A"),
                     f(s.edc_amps, "A"),
+                    f(eff, "MHz"),
+                    f(req, "MHz"),
                 ));
                 self.note_throttling(core, &s);
+                if transient == pbo_core::transient::Transient::Off {
+                    self.note_clock_stretching(core, eff, req);
+                } else {
+                    self.stretch_streak = 0;
+                }
             }
 
             if Instant::now() >= next_whea {
@@ -386,12 +407,52 @@ impl<'a> Session<'a> {
         }
     }
 
+    /// Flags sustained clock stretching during steady load (effective clock well below requested P-state clock).
+    fn note_clock_stretching(&mut self, core: usize, eff: Option<f32>, req: Option<f32>) {
+        if let (Some(e), Some(r)) = (eff, req) {
+            if pbo_app::ports::is_clock_stretching(e, r) {
+                self.stretch_streak += 1;
+                if self.stretch_streak >= 3 && self.stretched.insert(core) {
+                    let pct = (1.0 - e / r) * 100.0;
+                    self.say(&format!(
+                        "warning: possible clock stretching on core {core} (effective {e:.0} MHz vs requested {r:.0} MHz, -{pct:.1} %)"
+                    ));
+                }
+                return;
+            }
+        }
+        self.stretch_streak = 0;
+    }
+
     /// Machine checks since the last look. A check that names the core under test is a failure; checks on other
     /// cores are logged and left to whoever is testing them.
     fn check_whea(&mut self, core: usize) -> Option<Outcome> {
-        let events = eventlog::since(&self.whea_since);
+        let fetched = match self.whea_record_id {
+            Some(rid) if eventlog::single_source() => eventlog::since_record_id_checked(rid),
+            _ => eventlog::since_checked(&self.whea_since),
+        };
+        let events = match fetched {
+            Ok(ev) => {
+                self.whea_warned = false;
+                ev
+            }
+            Err(e) => {
+                if !self.whea_warned {
+                    self.whea_warned = true;
+                    self.say(&format!(
+                        "warning: WHEA query failed ({e}); events may be missed"
+                    ));
+                }
+                return None;
+            }
+        };
         if events.is_empty() {
             return None;
+        }
+        for e in &events {
+            if let Some(rid) = e.record_id {
+                self.whea_record_id = Some(self.whea_record_id.map_or(rid, |cur| cur.max(rid)));
+            }
         }
         if let Some(last) = events.last() {
             self.whea_since = last.time.clone();
@@ -399,6 +460,16 @@ impl<'a> Session<'a> {
         let mut result = None;
         for e in &events {
             let named = self.core_of(e);
+            if whea::is_memory_or_cache_event(e.id) {
+                let _ = self.log.important(&format!(
+                    "WHEA {} (memory/cache) at {}: processor APIC id {}, core {}",
+                    e.id,
+                    e.time,
+                    e.apic_id.map_or("?".to_string(), |a| a.to_string()),
+                    named.map_or("not known".to_string(), |c| c.to_string()),
+                ));
+                continue;
+            }
             let _ = self.log.important(&format!(
                 "WHEA {} ({}) at {}: processor APIC id {}, core {}",
                 e.id,

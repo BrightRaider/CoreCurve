@@ -148,6 +148,7 @@ mod tests {
             time: time.into(),
             warning: false,
             apic_id: Some(apic),
+            record_id: None,
         }
     }
 

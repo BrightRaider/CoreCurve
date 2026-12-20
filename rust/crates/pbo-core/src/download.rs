@@ -13,12 +13,13 @@ pub const PAWNIO_INSTALLER_SHA256: &str =
 
 /// The host of an https URL, lower-cased, without user information and port. `None` for anything else:
 /// another scheme, no scheme, a scheme-relative address, an empty host.
+/// A host may not contain a backslash (Windows/browser ambiguity with authority delimiters).
 fn https_host(url: &str) -> Option<String> {
     let (scheme, rest) = url.split_once("://")?;
     if !scheme.eq_ignore_ascii_case("https") {
         return None;
     }
-    let authority = rest.split(['/', '?', '#']).next()?;
+    let authority = rest.split(['/', '\\', '?', '#']).next()?;
     // User information in front of an '@' is not the host: "cdn.vendor.org@evil.com" is evil.com.
     let host_port = authority.rsplit('@').next()?;
     let host = match host_port.rsplit_once(':') {
@@ -49,4 +50,21 @@ pub fn is_allowed(url: &str, allowed_hosts: &[&str]) -> bool {
     allowed_hosts
         .iter()
         .any(|h| registrable_root(h).eq_ignore_ascii_case(&root))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn backslash_cannot_spoof_allowed_host() {
+        assert!(!is_allowed(
+            "https://evil.com\\cdn.numberworld.org/file.zip",
+            &["numberworld.org"]
+        ));
+        assert!(is_allowed(
+            "https://cdn.numberworld.org/file.zip",
+            &["numberworld.org"]
+        ));
+    }
 }

@@ -18,10 +18,25 @@ use crate::machine::Machine;
 use crate::session::Event;
 use pbo_os::pipe::{self, Handler};
 
+const MAX_BUFFERED_LINES: usize = 5000;
+
+enum AuthMode {
+    ReadOnly,
+    Token(String),
+    AllowControl,
+}
+
+fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
 struct Run {
     rx: Receiver<Event>,
-    /// Lines the run has produced and nobody has fetched yet.
-    lines: Vec<String>,
+    /// Lines the run has produced and nobody has fetched yet (bounded).
+    lines: std::collections::VecDeque<String>,
     finished: Option<i32>,
     /// The core under test now, from the run's own progress.
     core: Option<u32>,
@@ -32,6 +47,7 @@ struct Run {
 struct Helper {
     machine: Machine,
     run: Option<Run>,
+    auth: AuthMode,
 }
 
 // SAFETY: the driver handles inside `Machine` are plain operating system handles that any thread may use; every access
@@ -49,7 +65,12 @@ impl Helper {
         if let Some(run) = &mut self.run {
             while let Ok(e) = run.rx.try_recv() {
                 match e {
-                    Event::Line(l) => run.lines.push(l),
+                    Event::Line(l) => {
+                        if run.lines.len() >= MAX_BUFFERED_LINES {
+                            run.lines.pop_front();
+                        }
+                        run.lines.push_back(l);
+                    }
                     Event::Finished(code) => run.finished = Some(code),
                     Event::Progress {
                         core,
@@ -83,7 +104,26 @@ impl Handler for Helper {
                 .find(|(key, _)| key == k)
                 .map(|(_, v)| v.as_str())
         };
-        match get("type") {
+        let msg_type = get("type");
+        let is_mutating = matches!(
+            msg_type,
+            Some("set" | "start" | "stop" | "resume" | "shutdown")
+        );
+        if is_mutating {
+            let authorized = match &self.auth {
+                AuthMode::AllowControl => true,
+                AuthMode::Token(expected) => {
+                    get("token").is_some_and(|given| ct_eq(given.as_bytes(), expected.as_bytes()))
+                }
+                AuthMode::ReadOnly => false,
+            };
+            if !authorized {
+                return fail(
+                    "helper refused mutating command: start helper with --token <token> or --allow-control",
+                );
+            }
+        }
+        match msg_type {
             Some("status") => {
                 let running = self.running();
                 let core = self.run.as_ref().and_then(|r| r.core).map_or(-1, i64::from);
@@ -199,9 +239,12 @@ impl Handler for Helper {
                 if self.running() {
                     return fail("a run is already going on");
                 }
+                if os::RunLock::is_taken() {
+                    return fail(commands::ALREADY_TESTING);
+                }
                 let mut plan = Plan::recommended();
                 for (k, v) in &pairs {
-                    if k != "type" {
+                    if k != "type" && k != "token" {
                         if let Err(e) = plan.set(k, v) {
                             return fail(&e);
                         }
@@ -212,7 +255,7 @@ impl Handler for Helper {
                 let (tx, rx) = mpsc::channel();
                 self.run = Some(Run {
                     rx,
-                    lines: Vec::new(),
+                    lines: std::collections::VecDeque::new(),
                     finished: None,
                     core: None,
                     margin: None,
@@ -268,13 +311,24 @@ impl Handler for Helper {
     }
 }
 
-/// `pbo helper [--pipe NAME]`: serves until told to shut down.
+/// `pbo helper [--pipe NAME] [--token TOKEN | --allow-control]`: serves until told to shut down.
+/// Without `--token` or `--allow-control`, mutating commands are refused (read-only mode).
 pub fn run(args: &[String]) -> i32 {
     let name = args
         .windows(2)
         .find(|w| w[0] == "--pipe")
         .map_or("default", |w| w[1].as_str())
         .to_string();
+    let token = args
+        .windows(2)
+        .find(|w| w[0] == "--token")
+        .map(|w| w[1].clone());
+    let allow_control = args.iter().any(|a| a == "--allow-control");
+    let auth = match (token, allow_control) {
+        (Some(t), _) if !t.is_empty() => AuthMode::Token(t),
+        (_, true) => AuthMode::AllowControl,
+        _ => AuthMode::ReadOnly,
+    };
     let machine = match Machine::open() {
         Ok(m) => m,
         Err(e) => {
@@ -282,8 +336,20 @@ pub fn run(args: &[String]) -> i32 {
             return 1;
         }
     };
-    println!("Helper serving on {}", pipe::pipe_path(&name));
-    let helper: Arc<Mutex<dyn Handler>> = Arc::new(Mutex::new(Helper { machine, run: None }));
+    let mode_label = match &auth {
+        AuthMode::ReadOnly => "read-only",
+        AuthMode::Token(_) => "token-protected control",
+        AuthMode::AllowControl => "control enabled (--allow-control)",
+    };
+    println!(
+        "Helper serving on {} ({mode_label})",
+        pipe::pipe_path(&name)
+    );
+    let helper: Arc<Mutex<dyn Handler>> = Arc::new(Mutex::new(Helper {
+        machine,
+        run: None,
+        auth,
+    }));
     match pipe::serve(&name, helper) {
         Ok(()) => 0,
         Err(e) => {

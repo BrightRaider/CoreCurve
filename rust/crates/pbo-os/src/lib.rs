@@ -6,6 +6,7 @@
 
 #![cfg(windows)]
 
+pub mod bench;
 pub mod pipe;
 pub mod system;
 
@@ -23,9 +24,9 @@ use windows_sys::Win32::System::JobObjects::{
 use windows_sys::Win32::System::SystemInformation::GROUP_AFFINITY;
 use windows_sys::Win32::System::Threading::{
     CreateProcessW, GetActiveProcessorCount, GetCurrentThread, GetExitCodeProcess, GetProcessTimes,
-    ResumeThread, SetThreadGroupAffinity, TerminateProcess, ABOVE_NORMAL_PRIORITY_CLASS,
-    BELOW_NORMAL_PRIORITY_CLASS, CREATE_NO_WINDOW, CREATE_SUSPENDED, NORMAL_PRIORITY_CLASS,
-    PROCESS_INFORMATION, STARTUPINFOW,
+    ResumeThread, SetThreadGroupAffinity, TerminateProcess, WaitForSingleObject,
+    ABOVE_NORMAL_PRIORITY_CLASS, BELOW_NORMAL_PRIORITY_CLASS, CREATE_NO_WINDOW, CREATE_SUSPENDED,
+    NORMAL_PRIORITY_CLASS, PROCESS_INFORMATION, STARTUPINFOW,
 };
 
 /// A thread pinned to one logical processor. Dropping it restores the previous affinity.
@@ -99,8 +100,23 @@ pub fn apic_ids() -> Vec<Option<u32>> {
         .collect()
 }
 
-/// Threads per core from CPUID leaf 8000_001E (EBX bits 15:8, plus one).
+/// Returns true when the processor advertises AVX-512F (CPUID leaf 7 subleaf 0, EBX bit 16).
+pub fn has_avx512f() -> bool {
+    if cpuid(0, 0)[0] < 7 {
+        return false;
+    }
+    (cpuid(7, 0)[1] & (1 << 16)) != 0
+}
+
+/// Threads per core from AMD CPUID leaf 8000_001E (EBX bits 15:8, plus one).
+/// Safely returns 1 if the CPU does not support leaf 8000_001E or is not AuthenticAMD.
 pub fn threads_per_core() -> u32 {
+    let max_ext = cpuid(0x8000_0000, 0)[0];
+    let vendor = cpuid(0, 0);
+    let is_amd = vendor[1] == 0x6874_7541 && vendor[3] == 0x6974_6E65 && vendor[2] == 0x444D_4163;
+    if !is_amd || max_ext < 0x8000_001E {
+        return 1;
+    }
     ((cpuid(0x8000_001E, 0)[1] >> 8) & 0xFF) + 1
 }
 
@@ -134,17 +150,28 @@ impl Priority {
     }
 }
 
-/// The handle of a child, for suspending and resuming it from a thread of its own. See [`Child::suspender`].
-#[derive(Debug, Clone, Copy)]
-pub struct Suspender(usize);
+/// Shared guarded handle for suspending/resuming a child from another thread.
+/// Once `Child` drops and closes its handles, this becomes `None`, preventing handle-reuse UB.
+#[derive(Debug, Clone)]
+pub struct Suspender(std::sync::Arc<std::sync::Mutex<Option<usize>>>);
 
 impl Suspender {
     pub fn suspend(&self) {
-        unsafe { NtSuspendProcess(self.0 as HANDLE) };
+        if let Ok(guard) = self.0.lock() {
+            if let Some(raw) = *guard {
+                // SAFETY: handle stays valid while locked and cleared before CloseHandle in Child::drop.
+                unsafe { NtSuspendProcess(raw as HANDLE) };
+            }
+        }
     }
 
     pub fn resume(&self) {
-        unsafe { NtResumeProcess(self.0 as HANDLE) };
+        if let Ok(guard) = self.0.lock() {
+            if let Some(raw) = *guard {
+                // SAFETY: handle stays valid while locked and cleared before CloseHandle in Child::drop.
+                unsafe { NtResumeProcess(raw as HANDLE) };
+            }
+        }
     }
 }
 
@@ -154,13 +181,19 @@ pub struct Child {
     job: HANDLE,
     process: HANDLE,
     thread: HANDLE,
+    shared_process: std::sync::Arc<std::sync::Mutex<Option<usize>>>,
     pub pid: u32,
 }
 
 impl Drop for Child {
     fn drop(&mut self) {
+        // Clear the shared suspender slot before terminating/closing so no pulse thread can touch a closed handle.
+        if let Ok(mut guard) = self.shared_process.lock() {
+            *guard = None;
+        }
         unsafe {
             TerminateProcess(self.process, 0);
+            WaitForSingleObject(self.process, 2000);
             CloseHandle(self.thread);
             CloseHandle(self.process);
             CloseHandle(self.job);
@@ -218,6 +251,9 @@ impl Child {
             job,
             process: info.hProcess,
             thread: info.hThread,
+            shared_process: std::sync::Arc::new(std::sync::Mutex::new(Some(
+                info.hProcess as usize,
+            ))),
             pid: info.dwProcessId,
         };
         if job.is_null() {
@@ -271,10 +307,9 @@ impl Child {
         unsafe { NtResumeProcess(self.process) };
     }
 
-    /// A copy of the handle for freezing and releasing the process from another thread (the pulses of a micro-burst
-    /// test run on their own clock). It owns nothing: it must not be used after the child is dropped.
+    /// A guarded handle for freezing and releasing the process from another thread (safe against Child::drop).
     pub fn suspender(&self) -> Suspender {
-        Suspender(self.process as usize)
+        Suspender(self.shared_process.clone())
     }
 
     /// Ends the process now. Dropping the child does the same.
@@ -403,25 +438,30 @@ type SetRestorePoint = unsafe extern "system" fn(
 /// Windows' own function, from the system folder. It is looked up when it is needed: editions without System Restore do not have
 /// it, and the program has to start there as well.
 fn set_restore_point() -> Option<SetRestorePoint> {
+    use std::sync::OnceLock;
     use windows_sys::Win32::System::LibraryLoader::{
         GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32,
     };
-    let name = wide(OsStr::new("srclient.dll"));
-    unsafe {
-        let library = LoadLibraryExW(
-            name.as_ptr(),
-            std::ptr::null_mut(),
-            LOAD_LIBRARY_SEARCH_SYSTEM32,
-        );
-        if library.is_null() {
-            return None;
+    static FN: OnceLock<Option<SetRestorePoint>> = OnceLock::new();
+    *FN.get_or_init(|| {
+        let name = wide(OsStr::new("srclient.dll"));
+        // SAFETY: loads system-folder srclient.dll once for process lifetime (never leaked repeatedly) and resolves SRSetRestorePointW.
+        unsafe {
+            let library = LoadLibraryExW(
+                name.as_ptr(),
+                std::ptr::null_mut(),
+                LOAD_LIBRARY_SEARCH_SYSTEM32,
+            );
+            if library.is_null() {
+                return None;
+            }
+            let f = GetProcAddress(library, c"SRSetRestorePointW".as_ptr().cast())?;
+            Some(std::mem::transmute::<
+                unsafe extern "system" fn() -> isize,
+                SetRestorePoint,
+            >(f))
         }
-        let f = GetProcAddress(library, c"SRSetRestorePointW".as_ptr().cast())?;
-        Some(std::mem::transmute::<
-            unsafe extern "system" fn() -> isize,
-            SetRestorePoint,
-        >(f))
-    }
+    })
 }
 
 /// Makes a restore point of Windows. Needs administrator rights and can take a few minutes, so it runs on a thread of its own and
@@ -559,27 +599,67 @@ pub fn uptime_ms() -> u64 {
     unsafe { GetTickCount64() }
 }
 
-/// The frequency the time stamp counter runs at, in MHz, measured over about a tenth of a second. On AMD it is the
-/// frequency of the base P-state, which is the rate MPERF counts at; the effective clock of a core is that times
-/// APERF/MPERF. Measured once, then remembered.
+/// The frequency the time stamp counter runs at, in MHz, taking the median of three QPC-bracketed samples.
+/// On AMD it is the frequency of the base P-state, which is the rate MPERF counts at; the effective clock of a core
+/// is that times APERF/MPERF. Measured once, then remembered.
 pub fn tsc_mhz() -> f64 {
     use std::sync::OnceLock;
     static MHZ: OnceLock<f64> = OnceLock::new();
     *MHZ.get_or_init(|| {
         #[cfg(target_arch = "x86_64")]
         {
-            let t0 = Instant::now();
-            let c0 = unsafe { std::arch::x86_64::_rdtsc() };
-            std::thread::sleep(Duration::from_millis(100));
-            let c1 = unsafe { std::arch::x86_64::_rdtsc() };
-            let secs = t0.elapsed().as_secs_f64();
-            (c1.wrapping_sub(c0)) as f64 / secs / 1.0e6
+            let mut samples = [0.0f64; 3];
+            for slot in &mut samples {
+                let t0 = Instant::now();
+                // SAFETY: RDTSC is always available on x86_64.
+                let c0 = unsafe { std::arch::x86_64::_rdtsc() };
+                while t0.elapsed() < Duration::from_millis(25) {
+                    std::thread::yield_now();
+                }
+                let c1 = unsafe { std::arch::x86_64::_rdtsc() };
+                let secs = t0.elapsed().as_secs_f64();
+                *slot = if secs > 0.0 {
+                    (c1.wrapping_sub(c0)) as f64 / secs / 1.0e6
+                } else {
+                    0.0
+                };
+            }
+            samples.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+            samples[1]
         }
         #[cfg(not(target_arch = "x86_64"))]
         {
             0.0
         }
     })
+}
+
+#[link(name = "winmm")]
+extern "system" {
+    fn timeBeginPeriod(period: u32) -> u32;
+    fn timeEndPeriod(period: u32) -> u32;
+}
+
+/// Requests 1 ms Windows multimedia timer resolution while held (improves sub-10 ms pulse accuracy in Game/Bursts modes).
+pub struct TimerResolutionGuard(bool);
+
+impl TimerResolutionGuard {
+    pub fn acquire_1ms() -> TimerResolutionGuard {
+        // SAFETY: timeBeginPeriod(1) pairs with timeEndPeriod(1) in Drop.
+        let ok = unsafe { timeBeginPeriod(1) } == 0;
+        TimerResolutionGuard(ok)
+    }
+}
+
+impl Drop for TimerResolutionGuard {
+    fn drop(&mut self) {
+        if self.0 {
+            // SAFETY: matches a successful timeBeginPeriod(1) call.
+            unsafe {
+                timeEndPeriod(1);
+            }
+        }
+    }
 }
 
 /// The BIOS version string, from the registry. Firmware moves stability, so what was learned is stamped with it.
@@ -698,12 +778,12 @@ pub struct RunLock(HANDLE);
 
 impl RunLock {
     pub fn acquire() -> Option<RunLock> {
-        RunLock::named("PboStudio_Run")
+        RunLock::named("CoreCurve_Run")
     }
 
     /// Whether somebody holds it at this moment: this process or another one. Asking does not take it.
     pub fn is_taken() -> bool {
-        RunLock::is_named_taken("PboStudio_Run")
+        RunLock::is_named_taken("CoreCurve_Run")
     }
 
     fn is_named_taken(name: &str) -> bool {
@@ -1024,6 +1104,40 @@ pub fn free_disk_mb(path: &Path) -> Option<u64> {
         )
     };
     (ok != 0).then_some(free_to_caller / (1024 * 1024))
+}
+
+#[link(name = "bcrypt")]
+extern "system" {
+    fn BCryptGenRandom(
+        algorithm: *mut core::ffi::c_void,
+        buffer: *mut u8,
+        count: u32,
+        flags: u32,
+    ) -> i32;
+}
+
+/// Cryptographically random bytes encoded as lowercase hex (for per-session helper pipe tokens).
+pub fn random_hex(num_bytes: usize) -> Option<String> {
+    const BCRYPT_USE_SYSTEM_PREFERRED_RNG: u32 = 0x0000_0002;
+    let mut bytes = vec![0u8; num_bytes];
+    let len = u32::try_from(bytes.len()).ok()?;
+    // SAFETY: bytes is uniquely owned and writable for `len` bytes; NULL algorithm with the system-preferred flag is documented by Win32 CNG.
+    let status = unsafe {
+        BCryptGenRandom(
+            std::ptr::null_mut(),
+            bytes.as_mut_ptr(),
+            len,
+            BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+        )
+    };
+    if status != 0 {
+        return None;
+    }
+    let mut out = String::with_capacity(num_bytes * 2);
+    for b in bytes {
+        out.push_str(&format!("{b:02x}"));
+    }
+    Some(out)
 }
 
 #[cfg(test)]

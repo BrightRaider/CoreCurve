@@ -60,12 +60,10 @@ impl RyzenSmu {
         }
     }
 
-    /// Asks the SMU to refresh the table, then reads `size_bytes` of it as floats.
+    /// Asks the SMU to refresh the table, then reads `size_bytes` of it as floats under one bus lock.
     pub fn read_pm_table(&self, size_bytes: usize) -> Option<Vec<f32>> {
-        {
-            let _lock = PciBusLock::acquire(5000)?;
-            self.module.execute("ioctl_update_pm_table", &[], 0).ok()?;
-        }
+        let _lock = PciBusLock::acquire(5000)?;
+        self.module.execute("ioctl_update_pm_table", &[], 0).ok()?;
         let words = size_bytes.div_ceil(8);
         let out = self
             .module
@@ -153,13 +151,23 @@ impl RyzenSmu {
             .is_ok()
     }
 
-    fn wait_done(&self, mailbox: Mailbox) -> bool {
-        for _ in 0..WAIT_READS {
-            if self.read_register(mailbox.response).is_some_and(|v| v != 0) {
-                return true;
+    fn wait_done(&self, mailbox: Mailbox) -> Result<(), MailboxError> {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(250);
+        for i in 0..WAIT_READS {
+            match self.read_register(mailbox.response) {
+                Some(v) if v != 0 => return Ok(()),
+                Some(_) => {
+                    if i >= 32 && std::time::Instant::now() >= deadline {
+                        return Err(MailboxError::Timeout);
+                    }
+                    if i >= 64 {
+                        std::hint::spin_loop();
+                    }
+                }
+                None => return Err(MailboxError::Register),
             }
         }
-        false
+        Err(MailboxError::Timeout)
     }
 
     /// Sends one message through `mailbox`, the way the vendored library does: wait until the mailbox is idle, clear
@@ -172,9 +180,7 @@ impl RyzenSmu {
         args: [u32; 6],
     ) -> Result<[u32; 6], MailboxError> {
         let _lock = PciBusLock::acquire(5000).ok_or(MailboxError::Bus)?;
-        if !self.wait_done(mailbox) {
-            return Err(MailboxError::Timeout);
-        }
+        self.wait_done(mailbox)?;
         if !self.write_register(mailbox.response, 0) {
             return Err(MailboxError::Register);
         }
@@ -186,9 +192,7 @@ impl RyzenSmu {
         if !self.write_register(mailbox.message, message) {
             return Err(MailboxError::Register);
         }
-        if !self.wait_done(mailbox) {
-            return Err(MailboxError::Timeout);
-        }
+        self.wait_done(mailbox)?;
         let status = self
             .read_register(mailbox.response)
             .ok_or(MailboxError::Register)?;

@@ -22,7 +22,7 @@ fn sources() -> Vec<(String, String)> {
     list
 }
 
-fn raw(log: &str, xpath: &str, newest_first: bool, max: u32) -> Option<String> {
+fn raw_checked(log: &str, xpath: &str, newest_first: bool, max: u32) -> Result<String, String> {
     let query = format!("/q:{xpath}");
     let order = format!("/rd:{newest_first}");
     let count = format!("/c:{max}");
@@ -36,9 +36,14 @@ fn raw(log: &str, xpath: &str, newest_first: bool, max: u32) -> Option<String> {
     ];
     // By full path and with a limit: a log query that hangs must not freeze the test that asked.
     match pbo_os::system::run("wevtutil.exe", &args, std::time::Duration::from_secs(30)) {
-        Some(out) if out.success => Some(out.stdout_text()),
-        _ => None,
+        Some(out) if out.success => Ok(out.stdout_text()),
+        Some(out) => Err(format!("wevtutil failed: {}", out.stderr_text().trim())),
+        None => Err("wevtutil.exe could not be started or timed out".into()),
     }
+}
+
+fn raw(log: &str, xpath: &str, newest_first: bool, max: u32) -> Option<String> {
+    raw_checked(log, xpath, newest_first, max).ok()
 }
 
 fn query(log: &str, xpath: &str, newest_first: bool, max: u32) -> Vec<WheaEvent> {
@@ -130,21 +135,54 @@ pub fn cleared_at() -> Option<String> {
     raw("System", xpath, true, 50).and_then(|xml| whea::cleared_time(&xml, "System"))
 }
 
+/// Whether only the default System WHEA provider is active (safe to use a single monotonic EventRecordID cursor).
+pub fn single_source() -> bool {
+    sources().len() == 1
+}
+
+/// Machine checks after `since` (UTC), returning an error when `wevtutil.exe` fails so callers do not confuse a broken query with zero errors.
+pub fn since_checked(since: &str) -> Result<Vec<WheaEvent>, String> {
+    let mut all = Vec::new();
+    for (log, provider) in sources() {
+        let xml = raw_checked(
+            &log,
+            &whea::xpath_for(&provider, Some(since), false),
+            false,
+            200,
+        )?;
+        all.extend(whea::parse_events(&xml));
+    }
+    all.sort_by(|a, b| {
+        a.record_id
+            .cmp(&b.record_id)
+            .then_with(|| a.time.cmp(&b.time))
+    });
+    Ok(all)
+}
+
+/// Machine checks strictly newer than `record_id`, returning an error when `wevtutil.exe` fails.
+pub fn since_record_id_checked(record_id: u64) -> Result<Vec<WheaEvent>, String> {
+    let mut all = Vec::new();
+    for (log, provider) in sources() {
+        let xml = raw_checked(
+            &log,
+            &whea::xpath_since_record_id(&provider, record_id),
+            false,
+            200,
+        )?;
+        all.extend(whea::parse_events(&xml));
+    }
+    all.sort_by(|a, b| {
+        a.record_id
+            .cmp(&b.record_id)
+            .then_with(|| a.time.cmp(&b.time))
+    });
+    Ok(all)
+}
+
 /// Machine checks after `since` (UTC, as `pbo_os::utc_iso` writes it), oldest first.
 pub fn since(since: &str) -> Vec<WheaEvent> {
-    let mut all: Vec<WheaEvent> = sources()
-        .iter()
-        .flat_map(|(log, provider)| {
-            query(
-                log,
-                &whea::xpath_for(provider, Some(since), false),
-                false,
-                200,
-            )
-        })
-        .collect();
-    all.sort_by(|a, b| a.time.cmp(&b.time));
-    all
+    since_checked(since).unwrap_or_default()
 }
 
 /// Fatal machine checks, newest first. Asking for them directly means a run of corrected ones cannot crowd one out.

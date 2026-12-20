@@ -40,13 +40,41 @@ fn hex(v: u64) -> String {
 
 pub fn run(args: &[String]) -> i32 {
     let raw = args.iter().any(|a| a == "--raw");
+    let anon = args.iter().any(|a| a == "--anon");
     let mut r = Report {
         text: String::new(),
         problems: 0,
     };
 
+    if anon {
+        let id = cpu::Id::decode(os::cpuid(1, 0)[0]);
+        let fam = pbo_core::families::lookup(id);
+        let md = format!(
+            "### Hardware verification report (anonymized)\n\n\
+             | Field | Value |\n|---|---|\n\
+             | CoreCurve | `{}` |\n\
+             | Family / Model / Stepping | `{:#X}` / `{:#X}` / `{}` |\n\
+             | Detected | {} (verified: `{}` · CO enabled: `{}`) |\n\
+             | Logical CPUs | `{}` |\n\
+             | Threads/core | `{}` |\n\
+             | AVX-512F | `{}` |\n",
+            env!("CARGO_PKG_VERSION"),
+            id.family,
+            id.model,
+            id.stepping,
+            fam.name,
+            fam.verified,
+            fam.curve_optimizer,
+            os::logical_processors(),
+            os::threads_per_core(),
+            os::has_avx512f(),
+        );
+        println!("{md}");
+        return 0;
+    }
+
     r.line(format!(
-        "pbo diag {}  (stage E0, read-only: nothing is written to the processor)",
+        "pbo diag {}  (read-only diagnostics: nothing is written to the processor)",
         env!("CARGO_PKG_VERSION")
     ));
     let elevated = unsafe { IsUserAnAdmin() } != 0;
@@ -169,7 +197,7 @@ pub fn run(args: &[String]) -> i32 {
                     hex(base)
                 ));
                 let size = pm::table_size(version);
-                let bytes = size.unwrap_or(0x994);
+                let bytes = size.unwrap_or(pm::DEFAULT_READ_SIZE);
                 if size.is_none() {
                     r.line(format!("  table size       : unknown for this version, reading {bytes:#X} bytes (the library's default)"));
                 } else {
@@ -259,10 +287,7 @@ pub fn run(args: &[String]) -> i32 {
                     c.count
                 ));
                 let mut maps = Vec::new();
-                for ccd in 0..c.count {
-                    if c.enable_map & (1 << ccd) == 0 && c.count > 1 {
-                        continue;
-                    }
+                for ccd in topology::enabled_ccd_indices(c.enable_map) {
                     match amd.read_smn((ccd << 25) + fa.core_disable) {
                         Some(v) => {
                             let map = v & 0xFF;
@@ -445,14 +470,11 @@ fn finish(mut r: Report, hardware: bool) -> i32 {
             "Hardware sections were skipped: run as administrator for the full report."
         }
     ));
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            let path = dir.join("pbo-diag.txt");
-            match std::fs::write(&path, &r.text) {
-                Ok(()) => println!("Report written to {}", path.display()),
-                Err(e) => eprintln!("Could not write {}: {e}", path.display()),
-            }
-        }
+    let dir = crate::store::data_root();
+    let path = dir.join("pbo-diag.txt");
+    match crate::store::atomic_write(&path, r.text.as_bytes()) {
+        Ok(()) => println!("Report written to {}", path.display()),
+        Err(e) => eprintln!("Could not write {}: {e}", path.display()),
     }
     if r.problems > 0 {
         1

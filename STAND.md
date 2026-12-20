@@ -1,4 +1,6 @@
-# PboStudio - Projektstand (24. August 2026)
+# PboStudio - Projektstand (24. August 2026 — Archiv der Legacy-C#-Fassung)
+
+> **Hinweis:** Dieser Stand dokumentiert die alte C#/.NET-9-Fassung (eingefroren mit Release `1.1.3`). Die aktive Entwicklung liegt vollständig im **Rust-Neubau** unter `rust/` — jetzt als **CoreCurve `1.0.0`** (`corecurve.exe`). Aktuelle Informationen stehen in [`README.md`](README.md), [`docs/rust/anleitung.md`](docs/rust/anleitung.md), [`docs/rust/guide.md`](docs/rust/guide.md) und [`docs/rust/CHANGELOG.md`](docs/rust/CHANGELOG.md).
 
 ## Übersicht & Zusammenfassung der Funktionen
 

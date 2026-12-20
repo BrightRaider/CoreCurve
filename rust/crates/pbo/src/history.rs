@@ -175,6 +175,7 @@ mod tests {
             time: time.to_string(),
             warning: id == 19,
             apic_id: apic,
+            record_id: None,
         }
     }
 

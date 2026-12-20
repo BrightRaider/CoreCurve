@@ -10,9 +10,9 @@ use serde_json::Value;
 
 const RELEASES_URL: &str = "https://api.github.com/repos/BrightRaider/PboStudio/releases";
 
-/// The tag prefix of this program's releases. The C# program has releases of its own on the same page, tagged `v1.1.3` and so on;
-/// they are not this program's to offer, and a plain `v` tag here would also start the C# release workflow.
-const TAG_PREFIX: &str = "rust-";
+/// The tag prefix of this program's releases (`corecurve-v1.0.0`, etc.).
+/// Legacy PboStudio C# (`v1.1.3`) and Rust (`rust-v1.2.2`) releases are ignored on the new CoreCurve cut.
+const TAG_PREFIX: &str = "corecurve-";
 
 /// The releases of this program in the answer of the API: tag (without the prefix), whether it is a pre-release or a draft,
 /// and the page to read it on.
@@ -56,7 +56,7 @@ fn fetch() -> Result<String, String> {
             "--max-time",
             "30",
             "--user-agent",
-            "pbo-update-check",
+            "corecurve-update-check",
             "--header",
             "Accept: application/vnd.github+json",
             RELEASES_URL,
@@ -103,13 +103,13 @@ pub fn run(args: &[String]) -> i32 {
                 .iter()
                 .find(|(r, _)| r.tag == tag)
                 .map_or("", |(_, p)| p.as_str());
-            println!("pbo {current} is installed; {TAG_PREFIX}{tag} is available: {page}");
-            println!("Download it there and compare its checksum: pbo verify FILE SHA256");
+            println!("corecurve {current} is installed; {TAG_PREFIX}{tag} is available: {page}");
+            println!("Download it there and compare its checksum: corecurve verify FILE SHA256");
             0
         }
         None => {
             println!(
-                "pbo {current} is the newest {} release.",
+                "corecurve {current} is the newest {} release.",
                 if channel == Channel::Beta {
                     "beta or stable"
                 } else {
@@ -126,22 +126,23 @@ mod tests {
     use super::*;
 
     const SAMPLE: &str = r#"[
-      {"tag_name":"rust-v1.2.0-beta.2","prerelease":true,"draft":false,"html_url":"https://github.com/x/y/releases/tag/rust-v1.2.0-beta.2"},
-      {"tag_name":"rust-v1.1.9","prerelease":false,"draft":false,"html_url":"https://github.com/x/y/releases/tag/rust-v1.1.9"},
+      {"tag_name":"corecurve-v1.0.1-beta.1","prerelease":true,"draft":false,"html_url":"https://github.com/x/y/releases/tag/corecurve-v1.0.1-beta.1"},
+      {"tag_name":"corecurve-v1.0.0","prerelease":false,"draft":false,"html_url":"https://github.com/x/y/releases/tag/corecurve-v1.0.0"},
       {"tag_name":"v1.1.3","prerelease":false,"draft":false,"html_url":"https://github.com/x/y/releases/tag/v1.1.3"},
-      {"tag_name":"rust-v9.9.9","draft":true},
+      {"tag_name":"rust-v1.2.2","prerelease":false,"draft":false,"html_url":"https://github.com/x/y/releases/tag/rust-v1.2.2"},
+      {"tag_name":"corecurve-v9.9.9","draft":true},
       {"name":"no tag here"}
     ]"#;
 
     #[test]
     fn the_api_answer_is_read_and_only_the_releases_of_this_program_are_kept() {
         let r = parse_releases(SAMPLE).unwrap();
-        // The C# release (`v1.1.3`) and the entry without a tag are left out.
+        // Legacy C# (`v1.1.3`) and legacy Rust (`rust-v1.2.2`) releases are ignored.
         assert_eq!(r.len(), 3);
-        assert_eq!(r[0].0.tag, "v1.2.0-beta.2");
+        assert_eq!(r[0].0.tag, "v1.0.1-beta.1");
         assert!(r[0].0.prerelease && !r[1].0.prerelease && r[2].0.draft);
-        assert!(r[1].1.ends_with("rust-v1.1.9"));
-        assert!(r.iter().all(|(rel, _)| !rel.tag.contains("rust")));
+        assert!(r[1].1.ends_with("corecurve-v1.0.0"));
+        assert!(r.iter().all(|(rel, _)| !rel.tag.contains("corecurve")));
     }
 
     #[test]
@@ -149,13 +150,10 @@ mod tests {
         let r = parse_releases(SAMPLE).unwrap();
         let list: Vec<Release> = r.iter().map(|(rel, _)| rel.clone()).collect();
         assert_eq!(
-            version::pick_update("1.2.0-beta.1", &list, Channel::Beta),
-            Some("v1.2.0-beta.2".to_string())
+            version::pick_update("1.0.0", &list, Channel::Beta),
+            Some("v1.0.1-beta.1".to_string())
         );
-        assert_eq!(
-            version::pick_update("1.2.0-beta.1", &list, Channel::Stable),
-            None
-        );
+        assert_eq!(version::pick_update("1.0.0", &list, Channel::Stable), None);
     }
 
     #[test]

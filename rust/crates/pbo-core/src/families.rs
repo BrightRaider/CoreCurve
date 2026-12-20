@@ -57,29 +57,72 @@ pub fn lookup(id: Id) -> Family {
                 soc_plane: 0x5A00C,
             },
         },
-        (0x19, 0x00..=0x5F) => Family {
-            name: "Zen 3 family",
+        // Non-Vermeer Zen 3/4 derivatives are kept read-only until mailbox IDs and fuse maps are verified on hardware.
+        (0x19, 0x00..=0x0F | 0x30..=0x3F) => Family {
+            name: "Zen 3 HEDT/Server (Milan/Chagall, read-only until verified)",
             generation: Zen3,
             verified: false,
-            curve_optimizer: true,
-            start_depth: -30,
+            curve_optimizer: false,
+            start_depth: 0,
             vcore: Vcore::None,
         },
-        (0x19, _) => Family {
-            name: "Zen 4 family",
+        (0x19, 0x40..=0x4F) => Family {
+            name: "Zen 3+ APU (Rembrandt, read-only until verified)",
+            generation: Zen3,
+            verified: false,
+            curve_optimizer: false,
+            start_depth: 0,
+            vcore: Vcore::None,
+        },
+        (0x19, 0x50..=0x5F) => Family {
+            name: "Zen 3 APU (Cezanne/Barcelo, read-only until verified)",
+            generation: Zen3,
+            verified: false,
+            curve_optimizer: false,
+            start_depth: 0,
+            vcore: Vcore::None,
+        },
+        (0x19, 0x61) => Family {
+            name: "Zen 4 Desktop (Raphael)",
             generation: Zen4,
             verified: false,
             curve_optimizer: true,
             start_depth: -50,
             vcore: Vcore::Svi3PerCoreOnly,
         },
-        (0x1A, _) => Family {
-            name: "Zen 5 family",
+        (0x19, 0x74..=0x7F) => Family {
+            name: "Zen 4 APU (Phoenix/Hawk Point, read-only until verified)",
+            generation: Zen4,
+            verified: false,
+            curve_optimizer: false,
+            start_depth: 0,
+            vcore: Vcore::None,
+        },
+        (0x19, _) => Family {
+            name: "Zen 3/4 derivative (read-only until verified)",
+            generation: Zen4,
+            verified: false,
+            curve_optimizer: false,
+            start_depth: 0,
+            vcore: Vcore::None,
+        },
+        // Zen 5 desktop Granite Ridge (models 0x40..=0x4F) gets unchecked CO with mandatory selftest;
+        // Zen 5 APUs/server/Zen 5c stay read-only until verified.
+        (0x1A, 0x40..=0x4F) => Family {
+            name: "Zen 5 Desktop (Granite Ridge)",
             generation: Zen5,
             verified: false,
             curve_optimizer: true,
             start_depth: -50,
             vcore: Vcore::Svi3PerCoreOnly,
+        },
+        (0x1A, _) => Family {
+            name: "Zen 5 APU/Server (read-only until verified)",
+            generation: Zen5,
+            verified: false,
+            curve_optimizer: false,
+            start_depth: 0,
+            vcore: Vcore::None,
         },
         (0x17, _) => Family {
             name: "Zen, Zen+ or Zen 2",
@@ -195,5 +238,16 @@ mod tests {
         assert_eq!(suggested_start(&f, true), -20);
         assert_eq!(suggested_start(&f, false), -15);
         assert_eq!(suggested_start(&lookup(id(0x17, 0x71)), false), 0);
+    }
+
+    #[test]
+    fn unverified_apus_and_server_parts_stay_read_only() {
+        assert!(!lookup(id(0x19, 0x50)).curve_optimizer); // Cezanne
+        assert!(!lookup(id(0x19, 0x44)).curve_optimizer); // Rembrandt
+        assert!(!lookup(id(0x19, 0x74)).curve_optimizer); // Phoenix
+        assert!(!lookup(id(0x19, 0x01)).curve_optimizer); // Milan
+        assert!(!lookup(id(0x1A, 0x24)).curve_optimizer); // Strix Point
+        assert!(lookup(id(0x19, 0x61)).curve_optimizer); // Raphael desktop
+        assert!(lookup(id(0x1A, 0x44)).curve_optimizer); // Granite Ridge desktop
     }
 }

@@ -32,10 +32,9 @@ pub fn restore_point(store: &Store, mut say: impl FnMut(&str)) {
         return;
     }
     say("Making a restore point of Windows first; this can take a few minutes.");
-    let made = pbo_os::restore_point("PboStudio", Duration::from_secs(240));
+    let made = pbo_os::restore_point("CoreCurve", Duration::from_secs(240));
     // Asked once a day, also when it did not work: Auto has several steps, and each of them comes past here.
-    let _ = std::fs::create_dir_all(&store.root);
-    let _ = std::fs::write(&mark, store::now_unix().to_string());
+    let _ = store::atomic_write(&mark, store::now_unix().to_string().as_bytes());
     say(&match made {
         RestorePoint::Made => "The restore point was made.".to_string(),
         RestorePoint::Off => "No restore point: system protection is off in Windows (\"Create a restore point\" in the start menu turns it on). Going on without one.".to_string(),
@@ -52,8 +51,7 @@ pub fn next_proof_round(store: &Store) -> u32 {
         .ok()
         .and_then(|t| t.trim().parse().ok())
         .unwrap_or(0);
-    let _ = std::fs::create_dir_all(&store.root);
-    let _ = std::fs::write(&file, round.wrapping_add(1).to_string());
+    let _ = store::atomic_write(&file, round.wrapping_add(1).to_string().as_bytes());
     round
 }
 
@@ -161,7 +159,8 @@ pub fn message(address: Option<&str>, text: &str) -> Option<std::thread::JoinHan
 
 /// Hands the text over with Windows' own curl; `proto` is what it may speak. Returns whether the other side took it.
 fn post(address: &str, body: &str, proto: &str) -> bool {
-    system::run(
+    // JSON body travels over stdin so webhook URLs/messages are not exposed in process command lines.
+    system::run_with_stdin(
         "curl.exe",
         &[
             "--silent",
@@ -173,10 +172,12 @@ fn post(address: &str, body: &str, proto: &str) -> bool {
             "15",
             "--header",
             "Content-Type: application/json",
-            "--data-raw",
-            body,
+            "--data-binary",
+            "@-",
+            "--",
             address,
         ],
+        body.as_bytes(),
         Duration::from_secs(20),
     )
     .is_some_and(|o| o.success)
@@ -206,7 +207,7 @@ pub fn end_message(r: &Result, proven: bool) -> String {
     let who = pbo_app::text::who(pbo_app::text::Lang::En, &r.cores, r.values.len());
     let values: Vec<String> = r.values.iter().map(|v| v.to_string()).collect();
     format!(
-        "PboStudio, {}: {} Values: {}",
+        "CoreCurve, {}: {} Values: {}",
         r.cpu.trim(),
         match (proven, r.rounds) {
             (true, 0 | 1) => format!("Auto is done, {who} held under every load."),
@@ -217,16 +218,38 @@ pub fn end_message(r: &Result, proven: bool) -> String {
     )
 }
 
-/// Something that can be posted to: https, a host, and no character that would end an argument.
+/// Something that can be posted to: https, a non-local host, and no character that would end an argument.
 pub fn is_web_address(text: &str) -> bool {
     text.strip_prefix("https://").is_some_and(|rest| {
-        rest.split('/')
-            .next()
-            .is_some_and(|host| host.contains('.'))
+        let authority = rest.split(['/', '\\', '?', '#']).next().unwrap_or("");
+        let host_port = authority.rsplit('@').next().unwrap_or("");
+        let host = host_port
+            .strip_prefix('[')
+            .and_then(|s| s.split(']').next())
+            .unwrap_or_else(|| host_port.split(':').next().unwrap_or(""))
+            .to_ascii_lowercase();
+        let blocked = host.is_empty()
+            || !host.contains('.')
+            || host == "localhost"
+            || host.ends_with(".localhost")
+            || host.starts_with("127.")
+            || host.starts_with("169.254.")
+            || host.starts_with("10.")
+            || host.starts_with("0.")
+            || host.starts_with("192.168.")
+            || is_rfc1918_172(&host);
+        !blocked
             && rest
                 .chars()
                 .all(|c| c.is_ascii_graphic() && !matches!(c, '"' | '\'' | '<' | '>' | '\\' | '`'))
     })
+}
+
+fn is_rfc1918_172(host: &str) -> bool {
+    host.strip_prefix("172.")
+        .and_then(|r| r.split('.').next())
+        .and_then(|s| s.parse::<u8>().ok())
+        .is_some_and(|o| (16..=31).contains(&o))
 }
 
 /// Switches the computer off in two minutes. Windows says so and it can be called back.
@@ -238,7 +261,7 @@ pub fn shut_down() -> bool {
             "/t",
             &SHUTDOWN_SECONDS.to_string(),
             "/c",
-            "PboStudio: Auto has ended.",
+            "CoreCurve: Auto has ended.",
         ],
         Duration::from_secs(15),
     )
@@ -249,8 +272,30 @@ pub fn call_shutdown_back() -> bool {
     system::run("shutdown.exe", &["/a"], Duration::from_secs(15)).is_some_and(|o| o.success)
 }
 
+/// Plain-text UEFI cheat sheet showing Sign, Magnitude, and recommended extra safety note.
+pub fn bios_cheatsheet_text(r: &Result) -> String {
+    let mut lines = vec![format!("CoreCurve BIOS Cheat Sheet ({})", r.cpu.trim())];
+    for (core, &value) in r.values.iter().enumerate() {
+        let (sign, mag) = if value < 0 {
+            ("Negative", -value)
+        } else {
+            ("Positive", value)
+        };
+        lines.push(format!(
+            "Core {core:2}: Sign={sign:<8} Magnitude={mag:2}  ({value:+})"
+        ));
+    }
+    lines.push("Tip: For extra daily headroom consider reducing each magnitude by 2.".into());
+    lines.join("\n")
+}
+
 /// The result as a page of its own, to keep or to show.
-pub fn page(r: &Result, learned: &pbo_core::knowledge::Knowledge, version: &str) -> String {
+pub fn page(
+    r: &Result,
+    learned: &pbo_core::knowledge::Knowledge,
+    version: &str,
+    bench_summary: Option<&pbo_core::stretch::Summary>,
+) -> String {
     let safe = |t: &str| {
         t.replace('&', "&amp;")
             .replace('<', "&lt;")
@@ -263,8 +308,17 @@ pub fn page(r: &Result, learned: &pbo_core::knowledge::Knowledge, version: &str)
         .map(|(core, value)| {
             let k = learned.get(&(core as u32)).copied().unwrap_or_default();
             let n = |v: Option<i32>| v.map_or("–".to_string(), |v| v.to_string());
+            let conf = match pbo_app::ports::core_confidence(
+                k.best_passed,
+                if r.cores.contains(&core) { r.rounds } else { 0 },
+            ) {
+                pbo_app::ports::Confidence::Proven => "Proven",
+                pbo_app::ports::Confidence::Searched => "Searched",
+                pbo_app::ports::Confidence::Preliminary => "Preliminary",
+                pbo_app::ports::Confidence::Untested => "Untested",
+            };
             format!(
-                "<tr><td>Core {core}</td><td class=v>{value}</td><td>{}</td><td>{}</td></tr>\n",
+                "<tr><td>Core {core}</td><td class=v>{value}</td><td>{}</td><td>{}</td><td>{conf}</td></tr>\n",
                 n(k.best_passed),
                 n(k.worst_failed)
             )
@@ -276,16 +330,26 @@ pub fn page(r: &Result, learned: &pbo_core::knowledge::Knowledge, version: &str)
         1 => format!("Proof passed by {who}"),
         n => format!("Proof passed {n} times by {who}"),
     };
+    let cheatsheet = safe(&bios_cheatsheet_text(r));
+    let bench_html = bench_summary.map_or(String::new(), |s| {
+        format!(
+            "<p>{}</p>",
+            safe(&pbo_app::text::throughput_summary(
+                pbo_app::text::Lang::En,
+                s
+            ))
+        )
+    });
     format!(
-        "<!doctype html><html lang=en><meta charset=utf-8><title>PboStudio: {cpu}</title>\
-<style>body{{font:16px/1.5 'Segoe UI',sans-serif;max-width:640px;margin:40px auto;padding:0 16px;color:#1b1d22}}\
+        "<!doctype html><html lang=en><meta charset=utf-8><title>CoreCurve: {cpu}</title>\
+<style>body{{font:16px/1.5 'Segoe UI',sans-serif;max-width:680px;margin:40px auto;padding:0 16px;color:#1b1d22}}\
 h1{{font-size:24px;margin:0}}p{{color:#5f6672}}table{{border-collapse:collapse;width:100%;margin:24px 0}}\
 th,td{{text-align:left;padding:8px 12px;border-bottom:1px solid #d9dee6}}th{{font-size:13px;color:#5f6672}}\
-.v{{font-weight:700;color:#b36f00}}</style>\
-<h1>{cpu}</h1><p>{state} · {at} · PboStudio {version}</p>\
-<table><tr><th>Core<th>Curve Optimizer<th>Deepest that held<th>Failed at</tr>\n{rows}</table>\
-<p>For the BIOS: Curve Optimizer, Per Core, Sign Negative, Magnitude the number without the minus. A test that passes proves that the \
-cores held in that test.</p></html>",
+.v{{font-weight:700;color:#b36f00}}pre{{background:#f1f3f6;padding:12px;border-radius:8px;overflow:auto}}</style>\
+<h1>{cpu}</h1><p>{state} · {at} · CoreCurve {version}</p>{bench_html}\
+<table><tr><th>Core<th>Curve Optimizer<th>Deepest that held<th>Failed at<th>Confidence</tr>\n{rows}</table>\
+<p>For the BIOS: Curve Optimizer, Per Core, Sign Negative, Magnitude the number without the minus (for extra daily margin consider reducing magnitude by 2). A test that passes proves that the \
+cores held in that test.</p><details><summary>UEFI cheat sheet</summary><pre>{cheatsheet}</pre></details></html>",
         cpu = safe(&r.cpu),
         at = safe(&r.at),
         version = safe(version)
@@ -442,7 +506,8 @@ mod tests {
             rounds: 3,
             at: "now".into(),
         };
-        let p = page(&r, &Default::default(), "1.3.0");
+        let p = page(&r, &Default::default(), "1.0.0", None);
+        assert!(p.contains("CoreCurve 1.0.0"));
         assert!(p.contains("&lt;b&gt;Ryzen") && !p.contains("<b>Ryzen"));
         assert!(
             p.contains("Proof passed 3 times by every core") && p.contains("<td class=v>-25</td>")

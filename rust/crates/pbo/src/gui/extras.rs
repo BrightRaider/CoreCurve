@@ -114,6 +114,17 @@ impl App {
                             .wrap()
                             .selectable(true),
                         );
+                        if problem.is_none() && !busy {
+                            ui_.add_space(4.0);
+                            ui_.add(
+                                egui::Label::new(
+                                    egui::RichText::new(t(Key::FirstReassure))
+                                        .size(ui::TEXT_SMALL - 1.0)
+                                        .color(p.muted),
+                                )
+                                .wrap(),
+                            );
+                        }
                     },
                 );
             });
@@ -222,6 +233,14 @@ impl App {
                     ))
                     .size(ui::TEXT_SMALL)
                     .color(p.muted),
+                )
+                .wrap(),
+            );
+            ui_.add(
+                egui::Label::new(
+                    egui::RichText::new(t(Key::CrashNormalHint))
+                        .size(ui::TEXT_SMALL - 1.0)
+                        .color(p.text.gamma_multiply(0.8)),
                 )
                 .wrap(),
             );
@@ -359,10 +378,12 @@ impl App {
             return;
         }
         let path = self.store.root.join("result.html");
+        let summary = pbo_core::stretch::summarize(&self.benchmarks);
         let page = around::page(
             &self.result_now(),
             &self.knowledge,
             env!("CARGO_PKG_VERSION"),
+            summary.as_ref(),
         );
         let saved = crate::store::atomic_write(&path, page.as_bytes()).is_ok();
         if saved {
@@ -421,6 +442,7 @@ pub(super) fn machine_info(m: &Machine) -> MachineInfo {
         suggested_start: pbo_core::families::suggested_start(&m.family, m.x3d),
         best: ranked(m, pbo_core::quality::Rank::GoldStar),
         second: ranked(m, pbo_core::quality::Rank::SilverStar),
+        preferred: m.preferred_cores().into_iter().collect(),
     }
 }
 
